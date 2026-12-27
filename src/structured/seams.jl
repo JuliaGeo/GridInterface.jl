@@ -29,12 +29,12 @@ end
     c == 1 ? facevertex(g, f, 1, 1) : c == 2 ? facevertex(g, f, ni + 1, 1) :
     c == 3 ? facevertex(g, f, ni + 1, nj + 1) : facevertex(g, f, 1, nj + 1)
 @inline _sidelen(ni, nj, s) = isodd(s) ? ni : nj
-# position p (1..len) of cell (i, j) along side s, counter-clockwise, and back
+# index p (1..len) of cell (i, j) along side s, counter-clockwise, and back
 @inline _sidepos(ni, nj, i, j, s) = s == 1 ? i : s == 2 ? j : s == 3 ? ni + 1 - i : nj + 1 - j
 @inline _sidecell(ni, nj, s, p) = s == 1 ? (p, 1) : s == 2 ? (ni, p) : s == 3 ? (ni + 1 - p, nj) : (1, nj + 1 - p)
 
 @inline function _near_tol(a, b, tol)
-    x = GrI._coords(a); y = GrI._coords(b)
+    x = GrI.Geometry._coords(a); y = GrI.Geometry._coords(b)
     for k in eachindex(x)
         abs(x[k] - y[k]) <= tol * (1 + abs(x[k])) || return false
     end
@@ -80,7 +80,7 @@ end
     seamcross(seams::FaceSeams, grid, f, i, j, s) -> (f2, i2, j2, s2) | nothing
 
 The crossing of side `s` of cell `(i, j)` of face `f` through the seam
-table: the cell at position `p` along side `s` lands on the cell at position
+table: the cell at index `p` along side `s` lands on the cell at index
 `n + 1 - p` along side `s2` of face `f2`, the cells of a side counted
 counter-clockwise about the face; `nothing` at a boundary. What a provider's
 [`facecross`](@ref) forwards to when it stores a `FaceSeams`.

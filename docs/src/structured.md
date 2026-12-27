@@ -30,8 +30,8 @@ S.facesize(g::SharedVertices, f) = (size(g.points, 1) - 1, size(g.points, 2) - 1
 S.facevertex(g::SharedVertices, f, a, b) = g.points[a, b]
 ```
 
-The default [`nfaces`](@ref) is `1`. Default [`faceposition`](@ref) and
-[`facecell`](@ref) use column-major positions (`i` fastest) within each face
+The default [`nfaces`](@ref) is `1`. Default [`faceindex`](@ref) and
+[`facecell`](@ref) use column-major indices (`i` fastest) within each face
 and concatenate faces in face order. Counting `best_manifold`, the single-face
 recipe needs three methods instead of six.
 
@@ -39,7 +39,7 @@ Several faces require a fourth method, `S.nfaces(g::MyGrid) = ...`, with
 `facesize` and `facevertex` handling each face. The generic maps scan face sizes
 and can be slower than provider-specific arithmetic. Explicit mapping methods
 win dispatch; the concrete grids retain their optimized methods. Custom numbering
-implements both maps and declares [`facecolumnmajor`](@ref) `false` when positions
+implements both maps and declares [`facecolumnmajor`](@ref) `false` when indices
 do not ascend with `i` fastest. Seam and axis hooks remain optional.
 
 A planar provider storing whole polygons uses the storage parent and three
@@ -54,7 +54,7 @@ S.facesize(g::StoredPolygons, f) = size(g.polygons)
 GridInterface.cell_geometry(g::StoredPolygons, k::Integer) = g.polygons[k]
 ```
 
-It keeps the ordinary [`GeneralCells`](@ref GridInterface.GeneralCells) geometry
+It keeps the ordinary [`GeneralCells`](@ref GridInterface.Geometry.GeneralCells) geometry
 contract. Load GeometryOps to enable geometric extent, location and neighbour
 fallbacks. Planar [`blockextent`](@ref) unions every cell extent in the block;
 storage order does not imply adjacent polygon coordinates. Curved storage
@@ -72,7 +72,7 @@ isstructured
 nfaces
 facesize
 facevertex
-faceposition
+faceindex
 facecell
 hasfaceaxes
 faceaxes
@@ -96,10 +96,10 @@ seamcross
 
 A single storage face has a quadtree; several faces add a root over their
 quadtrees. Each node is an index block of a face. Its
-[`position_span`](@ref GridInterface.position_span) is a
-[`LatticeBlock`](@ref GridInterface.LatticeBlock) when positions are column-major,
-so [`subtree`](@ref GridInterface.subtree) prunes it exactly against a tile.
-Tiles are lazy `Subset`s whose positions stay in their type ([`TileIndices`](@ref)).
+[`index_span`](@ref GridInterface.Trees.index_span) is a
+[`LatticeBlock`](@ref GridInterface.Trees.LatticeBlock) when indices are column-major,
+so [`subtree`](@ref GridInterface.Trees.subtree) prunes it exactly against a tile.
+Tiles are lazy `Subset`s whose indices stay in their type ([`TileIndices`](@ref)).
 A tile's extent and its tree nodes use [`blockextent`](@ref); the cost of computing
 bounds depends on the provider's implementation.
 

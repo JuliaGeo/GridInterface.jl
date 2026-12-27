@@ -4,47 +4,49 @@ CurrentModule = GridInterface
 
 # GridInterface
 
-One contract a grid implements once to be regridded, stencilled, analysed and plotted by every consumer, on the plane and on the sphere. The contract is a set of API families; a grid opts into each, and `GridInterfaceConformance` (in `lib/`) checks a provider against the laws of the families it claims.
+GridInterface is a common interface for grids on the plane and on the sphere.
+A grid type implements it once; regridding, neighbours, spatial trees,
+subsets, chunking and plotting then work on that grid.
 
-| family | what it answers | page |
-|---|---|---|
-| identity | `ncells`, positions `1:ncells(grid)`, typed ids | [Identity](api/identity.md) |
-| geometry and location | boundaries, centroids, areas, extents, `cellat` | [Geometry](api/geometry.md) |
-| tree | a spatial tree over the cells, queries | [Trees and restriction](trees.md) |
-| subsets and chunks | a grid that remembers its parent; a declared partition | [Subsets, chunks and wrappers](api/subsets.md) |
-| neighbours | adjacency, rings, halos | [Neighbours](api/neighbors.md) |
-| dual | vertex identity and the dual grid | [Vertices and the dual](api/dual.md) |
-| hierarchy | multi-level systems, level grids, multi-level sets | [Hierarchical systems](api/hierarchy.md) |
-| structured | the face protocol: rasters, cubed spheres, quadtrees, tiles | [Structured grids](structured.md) |
+## What you have to define
 
-## Start with the capabilities you need
+Cells are numbered by an index `1:ncells(grid)`. With GeometryOps loaded, a
+grid defines:
 
-Every recipe below supplies [`ncells`](@ref) and [`best_manifold`](@ref)
-(`Planar()` or `Spherical(radius = r)`). With GeometryOps loaded:
+| method | what it returns |
+|---|---|
+| `MyGrid <: AbstractGrid` (or `isgrid(::MyGrid) = true`) | membership |
+| [`ncells`](@ref)`(grid)` | the number of cells |
+| [`best_manifold`](@ref)`(grid)` | `Planar()` or `Spherical(radius = r)` |
+| [`cellshape`](@ref)`(grid)` | `ConvexCells()`, `SimpleCells()` or `GeneralCells()` |
+| [`cell_boundary`](@ref)`(grid, i)`, or [`cell_geometry`](@ref)`(grid, i)` for `GeneralCells` | the geometry of cell `i` |
 
-| Capability | Additional provider methods | Generic operations |
-|---|---|---|
-| Bounds only: **3 methods total** | Conservative [`cell_extent`](@ref) | Spatial tree, restriction and candidate queries |
-| Exact point location: **4 total** | `cell_extent` and [`cell_contains`](@ref) | `cellat` and `cellsat`, in addition to the bounds operations |
-| General polygon geometry: **3 total** | [`cell_geometry`](@ref) | Measurements, bounds, containment, exact queries and applicable geometric neighbours |
-| Single-ring geometry: **4 total** | [`cellshape`](@ref) and [`cell_boundary`](@ref) | Geometry fallbacks using the declared ring representation |
+Without GeometryOps, a grid also defines [`cell_extent`](@ref)`(grid, i)` and
+[`treeify`](@ref)`(grid, n)`.
+`using GridInterface` exports only these names; each optional family is a
+submodule (`GridInterface.Neighbors`, ...) that exports its own, and every name
+is also reachable as `GridInterface.name`.
 
-`cellshape` defaults to `GeneralCells()`. A single-ring provider declares
-`ConvexCells()` or `SimpleCells()` according to its geometry. Vertex and dual
-operations have additional shape and topology requirements; see
-[Vertices and the dual](api/dual.md).
+Everything else has a working default, and you override it only to make
+something faster or to declare something the defaults cannot work out. The
+page [Defining a grid](defining.md) explains each of these methods, works
+through an example, lists the optional families with what each default costs,
+and shows how to check a grid with the conformance suite. If your grid is a
+logically rectangular lattice, [Structured grids](structured.md) needs even
+less.
 
-A provider can supply native adjacency with one [`neighbors`](@ref) override.
-Discs, rings and halos have generic implementations; native algorithms and
-capacity hints remain optional optimizations. See [Neighbours](api/neighbors.md).
+## Where to go next
 
-On a spherical manifold points are `UnitSphericalPoint`s and extents
-`SphericalCap`s; the core refuses other types up front.
-
-These counts assume [`AbstractGrid`](@ref) registration. The core contract is
-duck-typed: a foreign type adds `isgrid(::T) = true`. The
-[Structured family](structured.md) has its own subtype-based extension contract.
+| page | for |
+|---|---|
+| [Defining a grid](defining.md) | implementing the interface |
+| [Trees and restriction](trees.md) | how spatial trees and `subtree` work |
+| [Structured grids](structured.md) | rasters, curvilinear grids, cubed spheres |
+| [API](api.md) | the reference for every function, by family |
 
 ## Julia versions
 
-GridInterface requires Julia 1.11. Its zero-allocation guarantees (the allocation-free sweeps, trees and point location the conformance suite checks) hold on Julia 1.12 and later; on 1.11 the same code allocates a few bytes, and the conformance suite records those laws as known-broken.
+GridInterface requires Julia 1.11. Its zero-allocation guarantees (the
+allocation-free sweeps, trees and point location the conformance suite
+checks) hold on Julia 1.12 and later; on 1.11 the same code allocates a few
+bytes, and the conformance suite records those laws as known-broken.

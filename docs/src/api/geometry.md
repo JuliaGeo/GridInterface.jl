@@ -4,6 +4,10 @@ CurrentModule = GridInterface
 
 # Geometry
 
+```@docs
+Geometry
+```
+
 A grid declares the shape of its cells once ([`cellshape`](@ref)) and how boundary points relate to true edges ([`edgekind`](@ref)); the geometric verbs follow from the required boundary or geometry, with fallbacks in the GeometryOps extension.
 
 ```@docs
@@ -18,7 +22,6 @@ EdgeKind
 GeodesicEdges
 CurvedEdges
 edgekind
-best_manifold
 cell_geometry
 cell_boundary
 cell_boundary!
@@ -33,13 +36,13 @@ Tessellation
 Tessellating
 Overlapping
 tessellation
+cell_contains
 ```
 
-## Point location
+## Internals
 
 ```@docs
-cellat
-cellsat
-cell_contains
-location_is_analytic
+Geometry.ClosedRing
+Geometry.CollapsedRing
+Geometry.ring_polygon
 ```

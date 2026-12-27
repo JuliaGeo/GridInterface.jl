@@ -14,11 +14,11 @@ The quadtree over the cell block `irange × jrange` (the whole face by
 default) of face `face`: CR's `TopDownQuadtreeCursor` on the face hooks. A
 node's extent is [`blockextent`](@ref) of its block (by default the bounding
 box or cap from the block's perimeter vertices); leaves hold at most `leafsize[1] × leafsize[2]` cells and emit
-`grid`'s positions. `split_weight` is the block's cell count,
-`subtree_indices` its positions in leaf order and [`block_indices`](@ref)
-the same positions as a lazy ascending block.
+`grid`'s cell indices. `split_weight` is the block's cell count,
+`subtree_indices` its cell indices in leaf order and [`block_indices`](@ref)
+the same indices as a lazy ascending block.
 """
-struct TopDownQuadtreeCursor{G,L,C}      # L: emit tile-local positions; C: leaf capacity
+struct TopDownQuadtreeCursor{G,L,C}      # L: emit tile-local indices; C: leaf capacity
     grid::G
     face::Int
     irange::UnitRange{Int}
@@ -29,12 +29,12 @@ struct TopDownQuadtreeCursor{G,L,C}      # L: emit tile-local positions; C: leaf
     ni::Int
 end
 function TopDownQuadtreeCursor(grid, face::Integer, irange::UnitRange{Int}, jrange::UnitRange{Int};
-        leafsize::NTuple{2,Int}=(2, 2), local_positions::Bool=false)
+        leafsize::NTuple{2,Int}=(2, 2), local_indices::Bool=false)
     (leafsize[1] > 0 && leafsize[2] > 0) ||
         throw(ArgumentError("leafsize must contain positive integers; got $leafsize"))
     # one static capacity for every leaf size up to 4x4, so the intents share a type
     C = max(16, leafsize[1] * leafsize[2])
-    return TopDownQuadtreeCursor{typeof(grid),local_positions,C}(grid, Int(face), irange, jrange, leafsize,
+    return TopDownQuadtreeCursor{typeof(grid),local_indices,C}(grid, Int(face), irange, jrange, leafsize,
         first(irange), first(jrange), length(irange))
 end
 function TopDownQuadtreeCursor(grid, face::Integer=1; leafsize::NTuple{2,Int}=(2, 2))
@@ -89,7 +89,7 @@ STI.getchild(q::TopDownQuadtreeCursor) = (STI.getchild(q, i) for i in 1:STI.nchi
 
 STI.node_extent(q::TopDownQuadtreeCursor) = blockextent(q.grid, q.face, q.irange, q.jrange)
 
-@inline _emit(q::TopDownQuadtreeCursor{G,false}, i, j) where {G} = faceposition(q.grid, q.face, i, j)
+@inline _emit(q::TopDownQuadtreeCursor{G,false}, i, j) where {G} = faceindex(q.grid, q.face, i, j)
 @inline _emit(q::TopDownQuadtreeCursor{G,true}, i, j) where {G} = (i - q.i0 + 1) + (j - q.j0) * q.ni
 
 @inline function _leaf_entry(q::TopDownQuadtreeCursor, k::Int)
@@ -102,7 +102,7 @@ end
 """
     LeafEntries
 
-A leaf's `(position, extent)` pairs, up to `C` of them, built once per visit
+A leaf's `(cell index, extent)` pairs, up to `C` of them, built once per visit
 with no heap storage (CR's dual DFS carries a leaf's entries while the other
 tree descends).
 """
@@ -126,7 +126,7 @@ end
 
 split_weight(q::TopDownQuadtreeCursor) = length(q.irange) * length(q.jrange)
 
-# the leaf walk over the quadrants, emitting positions without extents
+# the leaf walk over the quadrants, emitting cell indices without extents
 function _leaf_walk!(out::Vector{Int}, q::TopDownQuadtreeCursor)
     if STI.isleaf(q)
         for j in q.jrange, i in q.irange
@@ -145,9 +145,9 @@ subtree_indices(q::TopDownQuadtreeCursor) = _leaf_walk!(sizehint!(Int[], split_w
     block_indices(q::TopDownQuadtreeCursor)
     block_indices(t::FaceRootTree)
 
-The positions under a node as one lazy ascending block (`TileIndices`, or the
+The cell indices under a node as one lazy ascending block (`TileIndices`, or the
 tile-local numbering for a tile's own tree; `Base.OneTo(ncells)` at a face
-root): the same set as `subtree_indices`, in position order rather than leaf
+root): the same set as `subtree_indices`, in index order rather than leaf
 order.
 """
 block_indices(q::TopDownQuadtreeCursor{G,false}) where {G} = TileIndices(q.grid, q.face, q.irange, q.jrange)
@@ -188,25 +188,25 @@ end
 block_indices(t::FaceRootTree) = Base.OneTo(ncells(t.grid))
 Base.show(io::IO, t::FaceRootTree) = print(io, "FaceRootTree(", nfaces(t.grid), " faces)")
 
-# A block's span under the face numbering: one run per row when positions
+# A block's span under the face numbering: one run per row when cell indices
 # ascend `i` fastest (a `LatticeBlock`, exact against a range), the local
 # numbering for a tile's own tree, unknown for any other data order.
-GrI.position_span(q::TopDownQuadtreeCursor{G,false}) where {G} =
+GrI.index_span(q::TopDownQuadtreeCursor{G,false}) where {G} =
     facecolumnmajor(q.grid, q.face) ?
-        GrI.LatticeBlock(faceposition(q.grid, q.face, first(q.irange), first(q.jrange)),
+        GrI.LatticeBlock(faceindex(q.grid, q.face, first(q.irange), first(q.jrange)),
             length(q.irange), facesize(q.grid, q.face)[1], length(q.jrange)) :
         nothing
-GrI.position_span(q::TopDownQuadtreeCursor{G,true}) where {G} =
+GrI.index_span(q::TopDownQuadtreeCursor{G,true}) where {G} =
     GrI.LatticeBlock(_emit(q, first(q.irange), first(q.jrange)), length(q.irange), q.ni, length(q.jrange))
-GrI.position_span(t::FaceRootTree) = 1:ncells(t.grid)
+GrI.index_span(t::FaceRootTree) = 1:ncells(t.grid)
 
 # A restricted leaf keeps the tuple container: members are compacted into the
 # same `NTuple`, so a masked quadtree leaf still never reaches the heap.
-function GrI._members(es::LeafEntries, cells, ::Val{L}) where {L}
+function GrI.Trees._members(es::LeafEntries, cells, ::Val{L}) where {L}
     out = es.e
     n = 0
     for (p, e) in es
-        k = GrI._memberindex(cells, p)
+        k = GrI.Trees._memberindex(cells, p)
         k == 0 && continue
         n += 1
         out = Base.setindex(out, (L ? k : p, e), n)

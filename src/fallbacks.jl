@@ -11,21 +11,37 @@
 """
     NoGeometryBackend
 
-Thrown when a fallback that needs real geometry is called without GeometryOps
-loaded.
+Thrown when the grid has no method of its own for `verb` and the generic one
+cannot run, because it is implemented in the GeometryOps extension and
+GeometryOps is not loaded. The message names the two fixes: load GeometryOps,
+or define `verb` for the grid. A grid meant to work without GeometryOps defines
+`cell_extent(grid, i)` and `treeify(grid, n::Integer)` on top of the minimum
+contract; any other verb works standalone only where the grid defines it.
 """
 struct NoGeometryBackend <: Exception
     verb::Symbol
 end
-Base.showerror(io::IO, e::NoGeometryBackend) = print(io,
-    "GridInterface: the generic `", e.verb, "` needs real geometry. Either the grid ",
-    "defines `", e.verb, "` itself, or `import GeometryOps` to activate ",
-    "GridInterfaceGeometryOpsExt.")
+function Base.showerror(io::IO, e::NoGeometryBackend)
+    print(io, "NoGeometryBackend: this grid has no `", e.verb, "` method of its own, and ",
+        "GridInterface's generic `", e.verb, "` needs GeometryOps, which is not loaded ",
+        "(or has no method for this grid's manifold). ",
+        "Fix it one of two ways:\n",
+        "  1. `import GeometryOps`, which activates GridInterface's generic methods; or\n",
+        "  2. define `", e.verb, "` for your grid type.\n")
+    if e.verb in (:cell_extent, :treeify)
+        print(io, "A grid meant to work without GeometryOps must define both ",
+            "`cell_extent(grid, i)` and `treeify(grid, n::Integer)`.")
+    else
+        print(io, "A grid meant to work without GeometryOps must define ",
+            "`cell_extent(grid, i)` and `treeify(grid, n::Integer)`, plus each further ",
+            "verb it wants, such as `", e.verb, "`.")
+    end
+end
 
 # Each hook takes the manifold first so the extension's methods are strictly
 # more specific than these stubs. No hook caches: a fallback that needs a tree
-# builds `treeify(grid; leaf_capacity = ForQueries())` per call, which is a
-# `GridAndTree`'s stored tree, and the dual holds its vertex table.
+# builds `treeify(grid; leaf_capacity = ForQueries())` per call (only a
+# `GridAndTree` returns a stored tree), and the dual holds its vertex table.
 fallback_centroid(::Any, grid, i) = throw(NoGeometryBackend(:cell_centroid))
 fallback_area(::Any, grid, i) = throw(NoGeometryBackend(:cell_area))
 fallback_extent(::Any, grid, i) = throw(NoGeometryBackend(:cell_extent))
@@ -39,6 +55,7 @@ fallback_vertex_table(::Any, grid) = throw(NoGeometryBackend(:cell_vertices))
 fallback_query(::Any, grid, pred) = throw(NoGeometryBackend(:query))
 fallback_point_extent(::Any, p) = throw(NoGeometryBackend(:cellat))
 fallback_region_extent(::Any, region) = throw(NoGeometryBackend(:query))
+fallback_ring_contains(::Any, ring, p) = throw(NoGeometryBackend(:vertexat))
 
 # ---------------------------------------------------------------------------
 # Spherical type contract. On a spherical or ellipsoidal manifold every point a
@@ -52,7 +69,7 @@ fallback_region_extent(::Any, region) = throw(NoGeometryBackend(:query))
 # 3-vector. Boundaries, corners, centroids and query points on a `Spherical`
 # manifold must be these; convert lon/lat with `UnitSphereFromGeographic()`.
 # `SphericalCap` is its extent type: a centre point and an angular radius.
-# `cell_extent`, `node_extent` and chunk extents on a `Spherical` manifold must
+# `cell_extent`, tree node extents and chunk extents on a `Spherical` manifold must
 # be caps; `Extents.union` and `Extents.intersects` are defined on them. Both
 # are imported from UnitSphericalGeometryCore in GridInterface.jl.
 

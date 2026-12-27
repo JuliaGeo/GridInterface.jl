@@ -2,7 +2,12 @@
 CurrentModule = GridInterface
 ```
 
-# Neighbours
+# Neighbors
+
+```@docs
+Neighbors
+```
+
 
 ```@docs
 Connectivity
@@ -22,5 +27,5 @@ ring
 halo
 border
 interior
-uses_neighbor_fallback
+Neighbors.uses_neighbor_fallback
 ```

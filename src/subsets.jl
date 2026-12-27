@@ -6,14 +6,16 @@
 """
     Subset(parent, cells; root = nothing)
 
-The cells of `parent` at the strictly ascending positions `cells` (any
+The cells of `parent` at the strictly ascending indices `cells` (any
 `AbstractVector{Int}`; a `UnitRange` stays a range, a lazy vector stays lazy).
 A grid with its own dense order `1:length(cells)`; geometry, identity and traits
-forward to the parent. `root` optionally names a hierarchy cell whose
-descendants contain every member: it makes `grid_extent` O(1) and lets the tree
-start at that cell.
+forward to the parent. `root` optionally names a node of the parent's own
+structure (a block, a tile, a coarser cell) that covers every member: the
+subset stores it for the parent's methods, which may read it to answer
+[`subset_extent`](@ref) in O(1) or to start a tree at that node. GridInterface
+itself never reads it.
 
-Three index spaces: local (`1:ncells(s)`), parent ([`parentpositions`](@ref)),
+Three index spaces: local (`1:ncells(s)`), parent ([`parentindices`](@ref)),
 complete ([`globalindex`](@ref)).
 """
 struct Subset{G,V<:AbstractVector{Int},R} <: AbstractGrid
@@ -24,33 +26,18 @@ struct Subset{G,V<:AbstractVector{Int},R} <: AbstractGrid
         n = ncells(parent)
         if !isempty(cells)
             (1 <= first(cells) && last(cells) <= n) ||
-                throw(ArgumentError("subset positions must lie in 1:$n"))
+                throw(ArgumentError("subset indices must lie in 1:$n"))
             _strictly_ascending(cells) ||
-                throw(ArgumentError("subset positions must be strictly ascending"))
+                throw(ArgumentError("subset indices must be strictly ascending"))
         end
         return new{G,V,R}(parent, cells, root)
     end
 end
 
-_strictly_ascending(::AbstractUnitRange) = true
-function _strictly_ascending(v::AbstractVector)
-    @inbounds for k in 2:length(v)
-        v[k] > v[k-1] || return false
-    end
-    return true
-end
-function _strictly_ascending(v::RangeCat)
-    rs = v.ranges
-    for k in 2:length(rs)
-        first(rs[k]) > last(rs[k-1]) || return false
-    end
-    return true
-end
-
 """
     subset(grid, cells)
 
-The subset of `grid` at positions `cells` (strictly ascending positions or a
+The subset of `grid` at indices `cells` (strictly ascending indices or a
 range). The representation is free: providers return their own subset types
 (a raster tile, a DGG `PartialGrid`); the generic one is [`Subset`](@ref).
 Typed ids are accepted and resolved through `localindex`.
@@ -58,37 +45,22 @@ Typed ids are accepted and resolved through `localindex`.
 subset(grid, cells::AbstractVector{<:Integer}) = Subset(grid, _intvec(cells))
 subset(grid, cells::AbstractVector) =
     Subset(grid, sort!([_pos(grid, c) for c in cells]))
-_intvec(v::AbstractVector{Int}) = v
-_intvec(v::AbstractVector{<:Integer}) = Int.(v)
 
 Base.parent(s::Subset) = s.parent
 
-"""
-    parentpositions(s) -> AbstractVector{Int}
-
-The positions of a subset's members in its **immediate** parent, in its own
-order (the parent space; `subtree` emits these). For a subset of a subset this
-differs from [`globalindex`](@ref), which answers in the complete grid.
-"""
-parentpositions(s::Subset) = s.cells
-# provider subsets (a DGG PartialGrid): lazily, through the ids
-parentpositions(grid) = _ppositions(gridrelation(grid), grid)
-_ppositions(::ParentGrid, grid) = FuncVec(i -> localindex(parent(grid), cellindex(grid, i))::Int, ncells(grid))
-_ppositions(r::GridRelation, grid) = throw(ArgumentError("$(typeof(grid)) has no parent grid ($(typeof(r)))"))
+parentindices(s::Subset) = s.cells   # the generic, for provider subsets, is in identity.jl
 
 gridrelation(::Subset) = ParentGrid()
-system(s::Subset) = system(s.parent)
-level(s::Subset) = level(s.parent)
 GOC.best_manifold(s::Subset) = best_manifold(s.parent)
 for f in (:cellshape, :tessellation, :location_is_analytic,
-          :neighbors_are_analytic, :cellindextypes, :edgekind, :cell_geometry_is_expensive)
+          :neighbors_are_analytic, :cellidtypes, :edgekind, :cell_geometry_is_expensive)
     @eval $f(s::Subset) = $f(s.parent)
 end
 # one method per core hint as well, so these beat the core's `(Any, Balanced)` forms
 for H in (:LeafHint, :Balanced, :ForSweeps, :ForQueries)
     @eval leaf_capacity(s::Subset, h::$H) = leaf_capacity(s.parent, h)
 end
-reindex(::Type{T}, s::Subset, c) where {T} = reindex(T, s.parent, c)
+convertid(::Type{T}, s::Subset, c) where {T} = convertid(T, s.parent, c)
 
 ncells(s::Subset) = length(s.cells)
 
@@ -97,9 +69,9 @@ Base.@propagate_inbounds function _ppos(s::Subset, i::Integer)
     return @inbounds s.cells[i]
 end
 
-cellindex(s::Subset, i::Integer) = cellindex(s.parent, _ppos(s, i))
+cell_id(s::Subset, i::Integer) = cell_id(s.parent, _ppos(s, i))
 
-# parent position -> own position
+# parent index -> local index
 @inline function _local_of_parent(s::Subset, p::Int)
     cs = s.cells
     if cs isa AbstractUnitRange
@@ -122,7 +94,7 @@ function localindex(s::Subset, c::Integer)
 end
 globalindex(s::Subset, c) = localindex(s, c) === nothing ? nothing : globalindex(s.parent, c)
 
-# A subset already stores its parent positions: no id round trip, no `Nothing`.
+# A subset already stores its parent indices: no id round trip, no `Nothing`.
 _toglobal(::ParentGrid, s::Subset, i) = toindex(s.parent, _ppos(s, i), Index(Global()))
 
 for f in (:cell_boundary, :cell_geometry, :cell_centroid, :cell_area, :cell_extent, :cell_corners)
@@ -144,44 +116,23 @@ end
 """
     grid_extent(s::Subset)
 
-Cheap by contract. With a `root`: `node_extent(system(s), root)`, O(1). On a
-subset of a sorted-subtree level grid: the `node_extent` of the lowest common
-ancestor of the first and last member, O(depth). Otherwise the union of the
-members' `cell_extent`s, O(n) with no tree built.
+Cheap by contract: the subset's parent answers it, through
+[`subset_extent`](@ref)`(parent(s), s)`.
 """
-function grid_extent(s::Subset)
-    s.root === nothing || return node_extent(system(s), s.root)
-    sys = system(s)
-    if sys !== nothing && level(s) !== nothing && has_sorted_subtrees(sys) && ncells(s) > 0
-        a = _common_ancestor(sys, s)
-        a === nothing || return node_extent(sys, a)
-        return _roots_extent(sys, s)
-    end
-    return _union_extent(s)
-end
-# members under several roots: the union of the roots they span, O(roots)
-function _roots_extent(sys, s)
-    ks = _subset_keys(s); lo, hi = first(ks), last(ks); l = level(s)
-    e = nothing
-    for r in rootcells(sys)
-        d = descendant_range(sys, r, l)
-        (last(d) < lo || first(d) > hi) && continue
-        x = node_extent(sys, r)
-        e = e === nothing ? x : Extents.union(e, x)
-    end
-    return e
-end
-function _common_ancestor(sys, s)
-    a = cellindex(s, 1)
-    l = level(s)
-    hi = last(_subset_keys(s))
-    while level(a) > first(levels(sys)) && last(descendant_range(sys, a, l)) < hi
-        a = Base.parent(sys, a)
-    end
-    last(descendant_range(sys, a, l)) >= hi && return a
-    # members under several roots: no single covering cell
-    return nothing
-end
+grid_extent(s::Subset) = subset_extent(s.parent, s)
+
+"""
+    subset_extent(parent, s::Subset)
+
+An extent covering every cell of subset `s` of `parent`: the hook behind
+[`grid_extent`](@ref GridInterface.Trees.grid_extent)`(s)`. Default: a subset
+of a subset asks its own parent, so the complete grid at the root of the chain
+answers; any other parent the union of the members' `cell_extent`s, O(n) with
+no tree built. A parent that can cover a subset more cheaply (from `s.root`,
+from the index range of its members) adds a method for its own type.
+"""
+subset_extent(parent, s::Subset) = _union_extent(s)
+subset_extent(parent::Subset, s::Subset) = subset_extent(parent.parent, s)
 function _union_extent(g)
     e = cell_extent(g, 1)
     for i in 2:ncells(g)
@@ -191,36 +142,66 @@ function _union_extent(g)
 end
 
 # ---------------------------------------------------------------------------
+# Trees over subsets: the generic entry points of the restriction (restrict.jl).
+# ---------------------------------------------------------------------------
+
+# A `Subset` of this very grid restricts to its parent indices directly; any
+# other subset through `parentindices`.
+function subtree(grid, s::Subset; leaf_capacity=Balanced())
+    parent(s) === grid || return subtree(grid, parentindices(s); leaf_capacity)
+    n = _capacity(grid, leaf_capacity)
+    t = own_tree(grid, n)
+    t === nothing && return fallback_subtree(best_manifold(grid), grid, s.cells, n)
+    return MaskedCursor{false}(t, s.cells)
+end
+
+# A subset's own tree is its parent's, restricted, emitting the subset's
+# local indices; a parent with no tree of its own leaves the subset its R-tree.
+function treeify(s::Subset, n::Integer)
+    t = own_tree(s.parent, n)
+    t === nothing && return _default_treeify(s, n)
+    return MaskedCursor{true}(t, s.cells)
+end
+
+# ---------------------------------------------------------------------------
+# Neighbours of a subset: clipped forms (local indices) and unclipped Index
+# forms; the region verbs on the parent and the subset's parent indices.
+# ---------------------------------------------------------------------------
+
+# parent's neighbours of member i, mapped to local indices (OUTSIDE for non-members)
+_local_slots(s::Subset, v) = MappedVec(j -> something(_local_of_parent(s, j), OUTSIDE), v)
+
+neighbors(s::Subset, i::Integer; connectivity::Connectivity=Vertex()) =
+    Unsentinel(_local_slots(s, neighbors(s.parent, _ppos(s, i); connectivity)))
+neighbors(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()) =
+    Unsentinel(_local_slots(s, neighbors(s.parent, _ppos(s, i), k; connectivity)))
+ring(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()) =
+    k == 0 ? Int[Int(i)] : collect(Int, Unsentinel(_local_slots(s, ring(s.parent, _ppos(s, i), k; connectivity))))
+neighbors(s::Subset, i::Integer, ::Index{Local}; connectivity::Connectivity=Vertex()) =
+    _local_slots(s, neighbors(s.parent, _ppos(s, i); connectivity))
+neighbors(s::Subset, i::Integer, sel::Index{Global}; connectivity::Connectivity=Vertex()) =
+    neighbors(s.parent, _ppos(s, i), sel; connectivity)
+neighbors(s::Subset, i::Integer, sel::Index{Type{T}}; connectivity::Connectivity=Vertex()) where {T} =
+    neighbors(s.parent, _ppos(s, i), sel; connectivity)
+maxneighbors(s::Subset, c::Connectivity) = maxneighbors(s.parent, c)
+maxring(s::Subset, k::Integer, c::Connectivity=Vertex()) = maxring(s.parent, k, c)
+winding(s::Subset, c::Connectivity) = winding(s.parent, c)
+halo(s::Subset, k::Integer=1; connectivity::Connectivity=Vertex()) = halo(s.parent, s.cells, k; connectivity)
+border(s::Subset; connectivity::Connectivity=Vertex()) = border(s.parent, s.cells; connectivity)
+interior(s::Subset; connectivity::Connectivity=Vertex()) = interior(s.parent, s.cells; connectivity)
+
+# ---------------------------------------------------------------------------
 # Subset algebra (same parent), in parent space.
 # ---------------------------------------------------------------------------
 
 @noinline _throw_parent() = throw(ArgumentError("subset algebra needs subsets of the same parent"))
 _sameparent(a::Subset, b::Subset) = (a.parent === b.parent || a.parent == b.parent) || _throw_parent()
 
-function _merge(op, a::AbstractVector{Int}, b::AbstractVector{Int})
-    out = Int[]
-    i, j = 1, 1
-    na, nb = length(a), length(b)
-    @inbounds while i <= na || j <= nb
-        if j > nb || (i <= na && a[i] < b[j])
-            op === :union || op === :setdiff ? push!(out, a[i]) : nothing
-            i += 1
-        elseif i > na || b[j] < a[i]
-            op === :union && push!(out, b[j])
-            j += 1
-        else
-            op === :union || op === :intersect ? push!(out, a[i]) : nothing
-            i += 1; j += 1
-        end
-    end
-    return out
-end
-
 """
     union(a::Subset, b::Subset) / intersect(a, b) / setdiff(a, b) -> Subset
 
 Set algebra on subsets of the same parent, in parent space (a merge of the
-sorted parent positions; the result is a new `Subset` of that parent).
+sorted parent indices; the result is a new `Subset` of that parent).
 """
 Base.union(a::Subset, b::Subset) = (_sameparent(a, b); Subset(a.parent, _merge(:union, a.cells, b.cells)))
 Base.intersect(a::Subset, b::Subset) = (_sameparent(a, b); Subset(a.parent, _merge(:intersect, a.cells, b.cells)))
@@ -244,25 +225,23 @@ grow(s::Subset, k::Integer=1; connectivity=Vertex()) =
 
 `chunks(grid)` is the grid's **storage partition** (the tiles or blocks its data
 lives in), or `nothing` when it declares none (the default). Consumers coarsen
-it by grouping, or ask a hierarchical grid for `chunks(grid, l)`: the level-`l`
-blocks of a level grid of a sorted-subtree system, of a subset of one, or of a
-multi-level set (a member coarser than `l` is its own chunk). Chunk
-collections are lazy (no per-chunk storage on complete level grids). Every
-chunk answers [`grid_extent`](@ref) cheaply (stored or O(1)) with an extent
-covering its cells, and [`chunkat`](@ref) maps a position to its chunk.
+it by grouping, or ask a provider for another partition it names by a second
+argument, `chunks(grid, spec)` (a structured grid's tile shape, say). Chunk
+collections are lazy (no per-chunk storage). Every chunk answers
+[`grid_extent`](@ref GridInterface.Trees.grid_extent) cheaply (stored or O(1)) with an extent
+covering its cells, and [`chunkat`](@ref) maps a cell index to its chunk.
 
-Chunked results are best assembled as local blocks plus a position map
-(`parentpositions(chunk)`), not as full-size global matrices.
+Chunked results are best assembled as local blocks plus an index map
+(`parentindices(chunk)`), not as full-size global matrices.
 """
 chunks(grid) = nothing
-chunks(grid, l::Integer) = hierarchy_chunks(grid, l)
 
 """
     chunkat(grid, i) -> Int
     chunkat(chunks, i) -> Int
 
-The index in `chunks(grid)` of the chunk holding position `i`. O(1) or one
-`ancestor` for chunks by level; a binary search for window chunks; generic: a
+The index in `chunks(grid)` of the chunk holding the cell at index `i`. O(1)
+for a provider's own chunk collection (a structured grid's tiles); generic: a
 scan with a membership test per chunk.
 """
 chunkat(grid, i::Integer) = _chunkat(chunks(grid), grid, Int(i))
@@ -272,6 +251,42 @@ function chunkat(ch::AbstractVector, i::Integer)
     for (k, c) in pairs(ch)
         _ismember(c, Int(i)) && return k
     end
-    throw(ArgumentError("position $i is in no chunk"))
+    throw(ArgumentError("cell index $i is in no chunk"))
 end
-_ismember(c, p::Int) = p in parentpositions(c)
+_ismember(c, p::Int) = p in parentindices(c)
+
+# ---------------------------------------------------------------------------
+# A grid with a chunking other than its storage partition.
+# ---------------------------------------------------------------------------
+
+"""
+    ChunkedGrid(grid, chunks)
+
+`grid` with `chunks` answering `chunks` (and [`chunkat`](@ref) consistently);
+everything else forwards. What [`mockchunks`](@ref) returns.
+"""
+struct ChunkedGrid{G,C} <: AbstractWrappedGrid
+    grid::G
+    chunks::C
+end
+Base.parent(g::ChunkedGrid) = g.grid
+chunks(g::ChunkedGrid) = g.chunks
+chunkat(g::ChunkedGrid, i::Integer) = _chunkat(g.chunks, g, Int(i))
+
+"""
+    mockchunks(grid, chunks) -> ChunkedGrid
+
+A grid whose `chunks` is the given partition (a vector of subsets of `grid`,
+or `nothing`) instead of its storage partition, for a consumer that wants to
+work in different blocks than the data is stored in. A provider may accept its
+own description of a partition in place of the vector. Mirrors DiskArrays' verb
+of the same name; composes with subsets and
+[`GridAndTree`](@ref GridInterface.Trees.GridAndTree) in any order.
+"""
+mockchunks(grid, c) = ChunkedGrid(grid, c)
+
+# --- Wrapper forwards (forwarding.jl) ---------------------------------------
+# A `:trees` verb (tree.jl) on a `Subset`, next to the generic method it shadows.
+forward_wrapped!(@__MODULE__, :trees, (:subtree, (Subset,)))
+forward_wrapped!(@__MODULE__, :subsets,
+    (:chunks, ()), (:chunks, (Any,)), (:chunkat, (Integer,)))

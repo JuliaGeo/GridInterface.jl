@@ -1,6 +1,6 @@
 # ===========================================================================
 # Lazy, storage-free vectors. Every verb that would otherwise materialise
-# O(ncells) ids, positions or chunks returns one of these instead.
+# O(ncells) ids, indices or chunks returns one of these instead.
 # ===========================================================================
 
 """
@@ -72,9 +72,10 @@ end
 """
     RangeCat(ranges, offsets)
 
-Lazy concatenation of ascending, disjoint `UnitRange`s: the positions of an
-expanded multi-level set at its reference level. `getindex` is a binary search
-over the cumulative counts, so storage is O(number of ranges), not O(cells).
+Lazy concatenation of ascending, disjoint `UnitRange`s: the parent indices of
+a subset made of a few index ranges (several blocks of a grid, a grid's cells
+with a band left out). `getindex` is a binary search over the cumulative
+counts, so storage is O(number of ranges), not O(cells).
 """
 struct RangeCat{R<:AbstractVector{UnitRange{Int}}} <: AbstractVector{Int}
     ranges::R
@@ -126,3 +127,47 @@ function Base.getindex(c::Complement, k::Int)
     return k + lo
 end
 Base.issorted(::Complement) = true
+
+# ---------------------------------------------------------------------------
+# Strictly ascending index vectors: the shape subsets, restrictions and region
+# verbs share.
+# ---------------------------------------------------------------------------
+
+_strictly_ascending(::AbstractUnitRange) = true
+function _strictly_ascending(v::AbstractVector)
+    @inbounds for k in 2:length(v)
+        v[k] > v[k-1] || return false
+    end
+    return true
+end
+function _strictly_ascending(v::RangeCat)
+    rs = v.ranges
+    for k in 2:length(rs)
+        first(rs[k]) > last(rs[k-1]) || return false
+    end
+    return true
+end
+
+_intvec(v::AbstractVector{Int}) = v
+_intvec(v::AbstractVector{<:Integer}) = Int.(v)
+
+# Merge of two ascending index vectors: their union, intersection or
+# difference, as a new ascending `Vector{Int}`.
+function _merge(op, a::AbstractVector{Int}, b::AbstractVector{Int})
+    out = Int[]
+    i, j = 1, 1
+    na, nb = length(a), length(b)
+    @inbounds while i <= na || j <= nb
+        if j > nb || (i <= na && a[i] < b[j])
+            op === :union || op === :setdiff ? push!(out, a[i]) : nothing
+            i += 1
+        elseif i > na || b[j] < a[i]
+            op === :union && push!(out, b[j])
+            j += 1
+        else
+            op === :union || op === :intersect ? push!(out, a[i]) : nothing
+            i += 1; j += 1
+        end
+    end
+    return out
+end

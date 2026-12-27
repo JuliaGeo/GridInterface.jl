@@ -18,7 +18,7 @@ with these.
 
 Every fallback checks the spherical type contract (`UnitSphericalPoint` points,
 `SphericalCap` extents) at its boundary. Nothing is cached: a fallback that
-needs a tree asks `treeify` per call, which is a `GridAndTree`'s stored tree.
+needs a tree asks `treeify` per call; only a `GridAndTree` returns a stored tree.
 """
 module GridInterfaceGeometryOpsExt
 
@@ -704,7 +704,7 @@ function GrI.fallback_vertex_table(m::Manifold, grid)
         e = GrI.grid_extent(grid)
         q *= max(e.X[2] - e.X[1], e.Y[2] - e.Y[1])
     end
-    P = GrI._pointtype(grid)
+    P = GrI.Vertices._pointtype(grid)
     points = P[]
     index = Dict{NTuple{3,Int},Int}()
     cell_ptr = Vector{Int}(undef, n + 1)
@@ -782,7 +782,7 @@ function GrI.fallback_vertex_table(m::Manifold, grid)
         end
         vert_ptr[v+1] = length(vert_cells) + 1
     end
-    return GrI.VertexTable{P}(points, cell_ptr, cell_verts, cell_corner, vert_ptr, vert_cells, isopen)
+    return GrI.Vertices.VertexTable{P}(points, cell_ptr, cell_verts, cell_corner, vert_ptr, vert_cells, isopen)
 end
 
 end

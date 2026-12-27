@@ -1,11 +1,11 @@
 # ===========================================================================
-# Cell geometry, the shape and edge traits, the tessellation law, point location.
+# Cell geometry, the shape and edge traits, the tessellation law, containment.
 # ===========================================================================
 
 """
     abstract type CellShape
 
-What a grid promises about every one of its cells; a hierarchy so consumers
+What a grid promises about every one of its cells; a type tree so consumers
 dispatch on "at least this strong".
 
     CellShape
@@ -38,8 +38,7 @@ struct GeneralCells <: Polygonal end
 **Required** (one of the four required methods; see [`GridInterface`](@ref)).
 Declared per grid, not per cell. The default is `GeneralCells()`, which refuses
 `cell_boundary`, so a single-ring grid must declare `SimpleCells()` or
-`ConvexCells()`. For a hierarchical system the class is declared once and holds
-for every level grid.
+`ConvexCells()`.
 """
 cellshape(grid) = GeneralCells()
 
@@ -69,23 +68,6 @@ struct CurvedEdges <: EdgeKind end
 Default `GeodesicEdges()`.
 """
 edgekind(grid) = GeodesicEdges()
-
-"""
-    best_manifold(grid)
-
-**Required.** The manifold the grid lives on (`Planar()`, `Spherical(radius = r)`,
-...). This is `GeometryOpsCore.best_manifold`, the binding ConservativeRegridding
-calls.
-
-On a spherical (or ellipsoidal) manifold every point is a `UnitSphericalPoint`
-and every extent a `SphericalCap`; the core refuses other types. The radius is
-the grid's **area unit**: [`cell_area`](@ref) is in units of `radius²`, and
-the cells of a global grid sum to `4π radius²`. Consumers taking two grids
-never reconcile radii implicitly: two grids with different radii need an
-explicit manifold (ConservativeRegridding's three-argument `Regridder`), and
-bit-parity is defined per manifold.
-"""
-best_manifold
 
 # ---------------------------------------------------------------------------
 # Zero-copy ring views.
@@ -186,9 +168,9 @@ function Base.getindex(c::CollapsedRing, i::Int)
 end
 
 # ---------------------------------------------------------------------------
-# The geometry verbs. Position-first; typed ids are accepted and resolved
+# The geometry verbs. Index-first; typed ids are accepted and resolved
 # through `localindex` (which the PRD expects to be analytic).
-# Providers should type the position argument `::Integer` (or `::Int`).
+# Providers should type the index argument `::Integer` (or `::Int`).
 # ---------------------------------------------------------------------------
 
 @noinline _refuse_boundary(grid) = throw(ArgumentError(
@@ -315,9 +297,9 @@ the dual of a global conforming grid tiles the sphere. Default `false`.
 """
 isglobal(grid) = false
 
-# Typed-id forms: one `localindex`, then the position form.
+# Typed-id forms: one `localindex`, then the index form.
 for f in (:cell_boundary, :cell_geometry, :cell_centroid, :cell_area, :cell_extent, :cell_corners)
-    @eval $f(grid, c::AbstractCellIndex) = $f(grid, _pos(grid, c))
+    @eval $f(grid, c::AbstractCellID) = $f(grid, _pos(grid, c))
 end
 @inline function _pos(grid, c)
     i = localindex(grid, c)
@@ -338,56 +320,22 @@ Whether a point lies in the interior of at most one cell, answered by
 abstract type Tessellation end
 "Every point lies in the interior of at most one cell (the default, and the law)."
 struct Tessellating <: Tessellation end
-"Cells may overlap (a polygon bag; a multi-level set of a non-congruent system)."
+"Cells may overlap (a polygon bag; cells drawn from grids of different resolutions)."
 struct Overlapping <: Tessellation end
 
 """
     tessellation(grid) -> Tessellation
 
 `Tessellating()` (default) or `Overlapping()`. On an overlapping grid
-[`cellat`](@ref) returns the lowest containing position unless the grid answers
-analytically; [`cellsat`](@ref) returns every containing position.
+[`cellat`](@ref GridInterface.Location.cellat) returns the lowest containing index unless the grid answers
+analytically; [`cellsat`](@ref GridInterface.Location.cellsat) returns every containing index.
 """
 tessellation(grid) = Tessellating()
 
 # ---------------------------------------------------------------------------
-# Point location.
+# Point containment. Point location (`cellat`, `cellsat`) and queries are the
+# Location family, in location.jl.
 # ---------------------------------------------------------------------------
-
-"""
-    location_is_analytic(grid) -> Bool
-
-Whether [`cellat`](@ref) answers without a tree descent (a DGGS inverse
-projection, a raster's index arithmetic). Default `false`. An analytic answer
-must agree with [`cell_contains`](@ref): `cellat(g, p) == i ⇒ cell_contains(g, i, p)`
-on points near edges too (a conformance law), so a grid whose true edges are
-curved densifies its boundary.
-"""
-location_is_analytic(grid) = false
-
-"""
-    cellat(grid, p) -> Union{Int,Nothing}
-
-Position of a cell containing point `p` (a `UnitSphericalPoint` on spherical
-grids; anything else is refused), or `nothing`. Always available: an analytic
-grid overrides it; any other grid gets the tree-backed fallback (descend the
-cached `treeify(grid)` by extent, then [`cell_contains`](@ref)), which returns
-the **lowest** containing position: the tie rule on shared boundaries and on
-overlapping grids. An analytic answer on a tessellating grid may break a
-boundary tie differently; on an overlapping grid it may be any containing cell.
-"""
-cellat(grid, p) = (m = best_manifold(grid); fallback_cellat(m, grid, check_point(m, p)))
-
-"""
-    cellsat(grid, p) -> Vector{Int}
-
-Ascending positions of **every** cell containing `p` (closed cells). On an
-overlapping grid this is what a `sum`/`count` rasterisation or a zonal over
-disputed areas needs; on a tessellating grid it is one cell, or the cells
-sharing a boundary `p` lies on. Fallback (extension): tree descent plus
-[`cell_contains`](@ref).
-"""
-cellsat(grid, p) = (m = best_manifold(grid); fallback_cellsat(m, grid, check_point(m, p)))
 
 """
     cell_contains(grid, i, p) -> Bool
@@ -398,3 +346,13 @@ otherwise.
 """
 cell_contains(grid, i::Integer, p) =
     (m = best_manifold(grid); fallback_contains(m, grid, i, check_point(m, p)))
+
+# --- Wrapper forwards (forwarding.jl) ---------------------------------------
+forward_wrapped!(@__MODULE__, :geometry,
+    (:cellshape, ()), (:edgekind, ()), (:tessellation, ()), (:isglobal, ()),
+    (:cellsize, ()), (:cell_geometry_is_expensive, ()),
+    (:cell_boundary, (Integer,)), (:cell_geometry, (Integer,)), (:cell_corners, (Integer,)),
+    (:cell_centroid, (Integer,)), (:cell_area, (Integer,)), (:cell_extent, (Integer,)),
+    (:cell_contains, (Integer, Any)))
+# the grid is not the first argument
+cell_boundary!(buf::AbstractVector, g::AbstractWrappedGrid, i::Integer) = cell_boundary!(buf, parent(g), i)

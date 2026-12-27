@@ -1,14 +1,14 @@
 # ===========================================================================
 # Tiles: the storage partition of a structured grid is a lazy vector of
-# (ti × tj) blocks per face, each a `Subset` whose positions stay in their
+# (ti × tj) blocks per face, each a `Subset` whose parent indices stay in their
 # type, so its extent, its subtree in the grid and its own tree are O(1).
 # ===========================================================================
 
 """
     TileIndices(grid, face, ir, jr)
 
-The positions of the `ir × jr` block of face `face`, lazily, `i` fastest:
-strictly ascending when the face's positions are column-major (the three
+The cell indices of the `ir × jr` block of face `face`, lazily, `i` fastest:
+strictly ascending when the face's cell indices are column-major (the three
 concrete grids), so `Subset(grid, TileIndices(...))` is a valid subset that
 keeps its block in its type.
 """
@@ -23,11 +23,11 @@ Base.IndexStyle(::Type{<:TileIndices}) = IndexLinear()
 @inline function Base.getindex(t::TileIndices, k::Int)
     @boundscheck checkbounds(t, k)
     a, b = divrem(k - 1, length(t.ir))
-    return faceposition(t.grid, t.face, first(t.ir) + b, first(t.jr) + a)
+    return faceindex(t.grid, t.face, first(t.ir) + b, first(t.jr) + a)
 end
 # the block's corners directly, without the divrem (the Subset constructor's range check)
-Base.first(t::TileIndices) = faceposition(t.grid, t.face, first(t.ir), first(t.jr))
-Base.last(t::TileIndices) = faceposition(t.grid, t.face, last(t.ir), last(t.jr))
+Base.first(t::TileIndices) = faceindex(t.grid, t.face, first(t.ir), first(t.jr))
+Base.last(t::TileIndices) = faceindex(t.grid, t.face, last(t.ir), last(t.jr))
 GrI._strictly_ascending(::TileIndices) = true
 function Base.in(p::Integer, t::TileIndices)
     1 <= p <= ncells(t.grid) || return false
@@ -87,7 +87,7 @@ function Base.getindex(c::TileChunks, k::Int)
     ir = (b * c.ti + 1):min((b + 1) * c.ti, ni)
     jr = (a * c.tj + 1):min((a + 1) * c.tj, nj)
     t = TileIndices(c.grid, f, ir, jr)
-    facecolumnmajor(c.grid, f) || return Subset(c.grid, sort!(collect(t)))     # positions not in lattice order
+    facecolumnmajor(c.grid, f) || return Subset(c.grid, sort!(collect(t)))     # indices not in lattice order
     return Subset(c.grid, t)
 end
 function GrI.chunkat(c::TileChunks, p::Integer)
@@ -106,5 +106,5 @@ GrI.subtree(g::AbstractLatticeGrid, t::TileIndices; leaf_capacity=Balanced()) =
 GrI.subtree(g::AbstractLatticeGrid, s::TileSubset; leaf_capacity=Balanced()) = subtree(g, s.cells; leaf_capacity)
 function GrI.treeify(s::TileSubset, n::Integer)
     t = s.cells
-    return TopDownQuadtreeCursor(t.grid, t.face, t.ir, t.jr; leafsize=_leafsize(n), local_positions=true)
+    return TopDownQuadtreeCursor(t.grid, t.face, t.ir, t.jr; leafsize=_leafsize(n), local_indices=true)
 end

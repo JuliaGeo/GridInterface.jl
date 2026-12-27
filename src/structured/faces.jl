@@ -16,7 +16,7 @@ abstract type AbstractLatticeGrid <: AbstractGrid end
 
 Shared-vertex lattice geometry. Implement `best_manifold`, `facevertex` and
 `facesize`. One face and column-major indexing are defaults; providers may
-override `nfaces`, `faceposition` and `facecell`. Cells default to `ConvexCells`; seams and optional axis
+override `nfaces`, `faceindex` and `facecell`. Cells default to `ConvexCells`; seams and optional axis
 hooks derive analytic neighbours, vertex keys and point location.
 """
 abstract type AbstractStructuredGrid <: AbstractLatticeGrid end
@@ -50,15 +50,15 @@ function facevertex end
 facevertex(g::AbstractLatticeGrid, f, a, b) = _throw_facevertex(g)
 
 """
-    faceposition(grid, f, i, j) -> Int
+    faceindex(grid, f, i, j) -> Int
 
-Position of cell `(i, j)` of face `f`; a bijection onto `1:ncells(grid)`.
+The index of cell `(i, j)` of face `f`; a bijection onto `1:ncells(grid)`.
 The [`AbstractLatticeGrid`](@ref) default concatenates faces in face order,
 with `i` fastest within each face. Multiple faces use a scan of preceding
 face sizes; provider-specific methods may supply faster maps.
 """
-@inline function faceposition(g::AbstractLatticeGrid, f, i, j)
-    nfaces(g) == 1 && return _colmajor_position(g, i, j)
+@inline function faceindex(g::AbstractLatticeGrid, f, i, j)
+    nfaces(g) == 1 && return _colmajor_index(g, i, j)
     offset = 0
     for face in 1:f-1
         ni, nj = facesize(g, face)
@@ -71,7 +71,7 @@ end
 """
     facecell(grid, p) -> (f, i, j)
 
-The inverse of [`faceposition`](@ref). The [`AbstractLatticeGrid`](@ref)
+The inverse of [`faceindex`](@ref). The [`AbstractLatticeGrid`](@ref)
 default scans face sizes for multiple faces; explicit provider methods take
 precedence.
 """
@@ -151,9 +151,9 @@ end
 """
     facecolumnmajor(grid, f) -> Bool
 
-Whether the positions of face `f` ascend with `i` fastest, then `j`
-(`faceposition(grid, f, i, j) == faceposition(grid, f, 1, 1) + (i - 1) + (j - 1) * ni`),
-so a lattice block's positions are strictly ascending in lattice order and
+Whether the cell indices of face `f` ascend with `i` fastest, then `j`
+(`faceindex(grid, f, i, j) == faceindex(grid, f, 1, 1) + (i - 1) + (j - 1) * ni`),
+so a lattice block's cell indices are strictly ascending in lattice order and
 a tile chunk keeps its block in its type. Default `true` (the three concrete
 grids); a face whose data order is something else (ring order, a
 space-filling curve) answers `false` and its tiles are sorted subsets.
@@ -181,7 +181,7 @@ facecross(grid, f, i, j, side) = nothing
 """
     facefan(grid, f, a, b) -> AbstractVector{Int}
 
-Positions of the cells around lattice vertex `(a, b)` of face `f`,
+Indices of the cells around lattice vertex `(a, b)` of face `f`,
 counter-clockwise (an open fan starts just after its gap). Default: walk
 around the vertex through [`facecross`](@ref) (at most 4 cells on a regular
 vertex, 3 at a cube corner, stopping at a boundary for an open fan), a
@@ -333,10 +333,10 @@ on the plane, a `SphericalCap` on a curved manifold, containing every cell of
 the block. The one override point for a provider whose block extents have a
 closed form (a geographic raster's analytic cap): the quadtree's
 `node_extent`, its leaf entries (`ir` and `jr` of length one),
-[`cell_extent`](@ref GridInterface.cell_extent) and a tile's `grid_extent`
+[`cell_extent`](@ref GridInterface.Geometry.cell_extent) and a tile's `grid_extent`
 all read it. Shared-vertex grids derive a block's extent from its perimeter vertices
-and a single cell's from its four corners (the private `_blockextent` and
-`_cellextent`, which a provider may also specialize per manifold).
+and a single cell's from its four corners. A provider with a closed form on one
+manifold only dispatches on its own manifold type parameter.
 """
 blockextent(g::AbstractStructuredGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     (length(ir) == 1 && length(jr) == 1) ? _cellextent(best_manifold(g), g, f, first(ir), first(jr)) :
@@ -347,7 +347,7 @@ function blockextent(g::AbstractLatticeGrid, f, ir::UnitRange{Int}, jr::UnitRang
     throw(ArgumentError("a block must contain at least one cell"))
 end
 function _storage_blockextent(::Planar, g, f, ir, jr)
-    return reduce(Extents.union, (cell_extent(g, faceposition(g, f, i, j)) for j in jr for i in ir))
+    return reduce(Extents.union, (cell_extent(g, faceindex(g, f, i, j)) for j in jr for i in ir))
 end
 function _storage_blockextent(m, g, f, ir, jr)
     iscurved(m) && throw(ArgumentError("curved storage grids must implement blockextent"))
@@ -454,11 +454,11 @@ end
     return (Int(x[1]), Int(x[2]), Int(x[3]), Int(x[4]))
 end
 
-# the position across side s, or 0
+# the cell index across side s, or 0
 @inline function _across(g, f, i, j, s)
     x = _acrosscell(g, f, i, j, s)
     x === nothing && return 0
-    return faceposition(g, x[1], x[2], x[3])
+    return faceindex(g, x[1], x[2], x[3])
 end
 
 # The crossing with the side it lands on: (f2, i2, j2, s2), or nothing. Within
@@ -490,14 +490,14 @@ function _fanwalk(g, f, a, b)
     else
         i, j, t = a, b - 1, 4
     end
-    k0 = faceposition(g, f, i, j)
+    k0 = faceindex(g, f, i, j)
     ccw = push(SmallVector{4,Int}(), k0)
     f1, i1, j1, t1 = f, i, j, t
     while true
         x = _cross(g, f1, i1, j1, mod1(t1 - 1, 4))
         x === nothing && break
         f1, i1, j1, s2 = x
-        k = faceposition(g, f1, i1, j1)
+        k = faceindex(g, f1, i1, j1)
         k == k0 && return ccw                      # closed
         length(ccw) < 4 || _throw_fan(g, f, a, b)
         ccw = push(ccw, k); t1 = s2
@@ -509,7 +509,7 @@ function _fanwalk(g, f, a, b)
         x = _cross(g, f1, i1, j1, t1)
         x === nothing && break
         f1, i1, j1, s2 = x
-        k = faceposition(g, f1, i1, j1)
+        k = faceindex(g, f1, i1, j1)
         k == k0 && break
         length(cw) + length(ccw) < 4 || _throw_fan(g, f, a, b)
         cw = push(cw, k); t1 = mod1(s2 + 1, 4)
@@ -657,9 +657,9 @@ end
 # On the plane the chart cell is the cell. On the sphere a cell's edges are
 # geodesics, not the chart's parallels: a point just across a parallel can
 # lie under the geodesic bulge of the cell on the other side.
-_repair(::Planar, g, f, i, j, p) = faceposition(g, f, i, j)
+_repair(::Planar, g, f, i, j, p) = faceindex(g, f, i, j)
 function _repair(m, g, f, i, j, p)
-    k = faceposition(g, f, i, j)
+    k = faceindex(g, f, i, j)
     cell_contains(g, k, p) && return k
     for s in 1:4
         q = _across(g, f, i, j, s)
@@ -687,7 +687,7 @@ end
 
 function _walk_cellat(m, g, p)
     ni, nj = facesize(g, 1)
-    k = faceposition(g, 1, (ni + 1) ÷ 2, (nj + 1) ÷ 2)
+    k = faceindex(g, 1, (ni + 1) ÷ 2, (nj + 1) ÷ 2)
     d = _corner_dist(m, g, k, p)
     for _ in 1:ncells(g)
         cell_contains(g, k, p) && return k

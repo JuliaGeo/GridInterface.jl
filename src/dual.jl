@@ -9,7 +9,7 @@
 #
 # Identity has two layers:
 #  - keys: `VertexKey(owner, k)`, corner `k` (of `cell_corners`) of the
-#    canonical owner cell (the lowest position meeting at the vertex). A
+#    canonical owner cell (the lowest index meeting at the vertex). A
 #    provider with analytic vertices (`vertices_are_analytic`) names them
 #    locally in O(1), with no table.
 #  - the dense numbering `1:nvertices(grid)`: the provider's own
@@ -38,8 +38,9 @@ struct NonConforming <: Conformity end
 """
     conformity(grid) -> Conformity
 
-Default: conforming iff `SingleRing` and `Tessellating`. A multi-level set is
-non-conforming (hanging vertices).
+Default: conforming iff `SingleRing` and `Tessellating`. A grid whose cells
+meet at hanging vertices (cells of different resolutions side by side)
+declares `NonConforming()`.
 """
 conformity(grid) = _conformity(cellshape(grid), tessellation(grid))
 _conformity(::SingleRing, ::Tessellating) = Conforming()
@@ -53,7 +54,7 @@ _conformity(::CellShape, ::Tessellation) = NonConforming()
     VertexKey(cell, corner)
 
 Typed vertex key: corner `corner` (an index into [`cell_corners`](@ref)) of
-cell position `cell`. Canonical when `cell` is the lowest position meeting at
+the cell at index `cell`. Canonical when `cell` is the lowest index meeting at
 the vertex. Ordered by `(cell, corner)`, which is the order of the derived
 dense numbering.
 """
@@ -210,7 +211,7 @@ end
     vertex_cells(grid, v) -> AbstractVector{Int}
     vertex_cells(grid, key::VertexKey)
 
-Positions of the cells meeting at vertex `v` (dense number or key),
+Indices of the cells meeting at vertex `v` (dense number or key),
 counter-clockwise around it; for an open fan ([`vertex_isopen`](@ref)), in fan
 order from the boundary edge where the fan starts.
 """
@@ -532,7 +533,6 @@ function vertexat(grid, p)
     end
     return best
 end
-fallback_ring_contains(::Any, ring, p) = throw(NoGeometryBackend(:vertexat))
 
 _midpoint(::Planar, a, b) = _like(a, (_coords(a)[1] + _coords(b)[1]) / 2, (_coords(a)[2] + _coords(b)[2]) / 2)
 function _midpoint(::Spherical, a, b)
@@ -542,3 +542,61 @@ function _midpoint(::Spherical, a, b)
 end
 _like(a::Tuple, x...) = x
 _like(a, x...) = typeof(a)(x...)
+
+# ---------------------------------------------------------------------------
+# A grid paired with its vertex precomputation: the dual's primal.
+# ---------------------------------------------------------------------------
+
+"""
+    GridAndVertices(grid)
+    GridAndVertices(grid, table)
+
+`grid` paired with the precomputation its dense vertex numbering needs: the
+geometric [`VertexTable`](@ref) (the fallback's merged corners), the derived
+numbering of a grid with analytic vertices, or `nothing` for a grid whose
+numbering is analytic ([`vertex_numbering_is_analytic`](@ref)). The dense
+vertex verbs (`nvertices`, `cell_vertices`, `vertex_cells`, `vertex_point`,
+`vertex_isopen`, `vertex_key`, `vertex_index`, `cell_vertex_keys`, `vertexat`)
+read the stored table; everything else forwards. Build once where those verbs
+are called repeatedly: on a plain grid each call rebuilds the table, which is
+O(ncells). [`dual`](@ref) holds the same table.
+"""
+struct GridAndVertices{G,T} <: AbstractWrappedGrid
+    grid::G
+    table::T       # VertexTable (geometric vertices), VertexNumbering (analytic vertices), or nothing
+end
+GridAndVertices(grid) = GridAndVertices(grid, _vertex_precomputation(grid))
+
+Base.parent(g::GridAndVertices) = g.grid
+vertex_table(g::GridAndVertices{G,<:VertexTable}) where {G} = g.table
+vertex_numbering(g::GridAndVertices{G,VertexNumbering}) where {G} = g.table
+dual(g::GridAndVertices) = DualGrid(g.grid, g.table)
+
+# The dense verbs run their generic bodies on the pair, which read the stored
+# table through the two methods above, instead of forwarding. A grid whose
+# numbering is analytic answers them itself (its methods, not the generic
+# bodies, which an `invoke` on the pair would bypass): forward to it.
+for (f, Ts) in ((:nvertices, ()), (:cell_vertices, (Integer,)), (:cell_vertex_keys, (Integer,)),
+                (:vertex_cells, (Integer,)), (:vertex_point, (Integer,)),
+                (:vertex_isopen, (Integer,)), (:vertex_isopen, (VertexKey,)),
+                (:vertex_key, (Integer,)), (:vertex_index, (VertexKey,)), (:vertexat, (Any,)))
+    args = _fwd_args(Ts)
+    @eval $f(g::GridAndVertices, $(_fwd_sig(Ts)...)) = vertex_numbering_is_analytic(g.grid) ?
+        $f(g.grid, $(args...)) : invoke($f, Tuple{Any,$(Ts...)}, g, $(args...))
+end
+# The keyed forms are the provider's on a grid with analytic vertices.
+vertex_key(g::GridAndVertices, i::Integer, k::Integer) = vertices_are_analytic(g) ?
+    vertex_key(g.grid, i, k) : invoke(vertex_key, Tuple{Any,Integer,Integer}, g, i, k)
+vertex_cells(g::GridAndVertices, key::VertexKey) = vertices_are_analytic(g) ?
+    vertex_cells(g.grid, key) : invoke(vertex_cells, Tuple{Any,VertexKey}, g, key)
+
+# --- Wrapper forwards (forwarding.jl) ---------------------------------------
+forward_wrapped!(@__MODULE__, :vertices,
+    (:conformity, ()), (:vertices_are_analytic, ()), (:vertex_numbering_is_analytic, ()),
+    (:nvertices, ()), (:dual, ()),
+    (:cell_vertices, (Integer,)), (:cell_vertex_keys, (Integer,)),
+    (:vertex_cells, (Integer,)), (:vertex_cells, (VertexKey,)),
+    (:vertex_point, (Integer,)), (:vertex_point, (VertexKey,)),
+    (:vertex_isopen, (Integer,)), (:vertex_isopen, (VertexKey,)),
+    (:vertex_key, (Integer,)), (:vertex_key, (Integer, Integer)), (:vertex_index, (VertexKey,)),
+    (:vertex_table, ()), (:vertex_numbering, ()), (:vertexat, (Any,)))

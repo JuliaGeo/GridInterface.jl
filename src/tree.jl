@@ -2,9 +2,9 @@
 # Tree family: you get a SpatialTreeInterface tree from a grid.
 #
 # Consumers ask the tree only traversal questions (children, extents, the
-# positions its leaves emit). Cell count, polygons and manifold are asked of the
+# cell indices its leaves emit). Cell count, polygons and manifold are asked of the
 # grid. What flows into an engine is therefore a grid paired with a tree:
-# `GridAndTree(grid, treeify(grid))` (see wrappers.jl).
+# `GridAndTree(grid, treeify(grid))`, defined at the end of this file.
 # ===========================================================================
 
 """
@@ -32,7 +32,7 @@ struct ForQueries <: LeafHint end
     treeify(grid, hint::LeafHint)
     treeify(grid, n::Integer)
 
-A SpatialTreeInterface tree whose leaves emit `grid`'s positions, each exactly
+A SpatialTreeInterface tree whose leaves emit `grid`'s cell indices, each exactly
 once. The keyword names the intent (a [`LeafHint`](@ref)) or a leaf size; the
 core turns an intent into a number with [`leaf_capacity`](@ref)`(grid, hint)`
 and calls the integer form, which is the provider's seam: a provider defines
@@ -41,19 +41,36 @@ for the intents it tunes; a provider with trees of different kinds may catch
 an intent directly with `treeify(g, ::ForQueries)`. A
 [`GridAndTree`](@ref) ignores both and returns its stored tree.
 
-Generic integer form:
+Generic integer form: an STR R-tree over
+[`cell_extent`](@ref GridInterface.Geometry.cell_extent) with node capacity `n`
+(extension), O(n log n) to build: wrap it once in [`GridAndTree`](@ref) to
+reuse it.
 
-- a level grid of a hierarchical system, or a subset of one (`system(grid)` and
-  `level(grid)` answer), gets the generic hierarchy cursor: O(1) to build when
-  the system has sorted subtrees, with `n` members per leaf and the system's
-  [`root_index`](@ref) above its roots;
-- anything else gets an STR R-tree over [`cell_extent`](@ref) with node
-  capacity `n` (extension), O(n log n) to build: wrap it once in
-  [`GridAndTree`](@ref) to reuse it.
+A provider's method must take `n::Integer`. One typed `n::Int` misses the
+other integer types GridInterface passes ([`SubtreeCapacity`](@ref) from
+[`subtree`](@ref), for one), so the generic form throws an `ArgumentError`
+naming the fix when it is reached for a grid type that has such a method.
 """
 treeify(grid; leaf_capacity=Balanced()) = treeify(grid, leaf_capacity)
 treeify(grid, hint::LeafHint) = treeify(grid, leaf_capacity(grid, hint))
-treeify(grid, n::Integer) = _default_treeify(grid, n)
+treeify(grid, n::Integer) = (_check_integer_seam(grid, n); _default_treeify(grid, n))
+
+# The generic integer form was reached. If the grid type has a `treeify` method
+# of its own for `Int`, that method is typed too narrowly to have caught `n`,
+# and going on would silently swap the provider's tree for an R-tree.
+function _check_integer_seam(grid, n)
+    G = typeof(grid)
+    _has_own_int_treeify(G) || return nothing
+    throw(ArgumentError(string(
+        "`treeify(::", nameof(G), ", n::Int)` is defined, but GridInterface called `treeify` with n::",
+        typeof(n), ", which that method does not accept, so the grid's own tree would be ",
+        "skipped. Declare the method as `treeify(grid::", nameof(G), ", n::Integer)` instead ",
+        "(`subtree` passes a `SubtreeCapacity <: Integer`, and callers may pass any Integer).")))
+end
+function _has_own_int_treeify(G)
+    m = which(treeify, Tuple{G,Int})
+    return Base.unwrap_unionall(m.sig).parameters[2] !== Any
+end
 
 """
     SubtreeCapacity(n) <: Integer
@@ -72,15 +89,10 @@ end
 (::Type{T})(c::SubtreeCapacity) where {T<:Integer} = T(c.n)
 Base.promote_rule(::Type{SubtreeCapacity}, ::Type{T}) where {T<:Integer} = promote_type(Int, T)
 
-# The one generic tree builder, shared by `treeify` and `subtree`: a level
-# grid's hierarchy cursor, else the R-tree over the whole grid. Only the R-tree
-# costs O(ncells), and a `SubtreeCapacity` turns it into `nothing`.
-function _default_treeify(grid, n::Integer)
-    if system(grid) !== nothing && level(grid) !== nothing
-        return hierarchy_tree(grid; bucket=Int(n))
-    end
-    return _whole_rtree(grid, n)
-end
+# The one generic tree builder, shared by `treeify` and `subtree`: the R-tree
+# over the whole grid. It costs O(ncells), and a `SubtreeCapacity` turns it
+# into `nothing`.
+_default_treeify(grid, n::Integer) = _whole_rtree(grid, n)
 _whole_rtree(grid, n::Integer) = fallback_treeify(best_manifold(grid), grid, Int(n))
 _whole_rtree(grid, ::SubtreeCapacity) = nothing
 
@@ -96,8 +108,8 @@ own_tree(grid, n::Integer) = treeify(grid, SubtreeCapacity(Int(n)))
 """
     leaf_capacity(grid, hint::LeafHint) -> Int
 
-How many cells a leaf of `treeify(grid, hint)` holds: the generic hierarchy
-cursor's bucket, the R-tree's node capacity, a provider's own bucket. Core
+How many cells a leaf of `treeify(grid, hint)` holds: the R-tree's node
+capacity, a structured grid's quadtree leaf, a provider's own bucket. Core
 defaults: `Balanced` 4, `ForSweeps` 8, `ForQueries` 1; a provider overrides
 them per intent. Never read inside a node: only `treeify` consumes it.
 """
@@ -109,19 +121,19 @@ leaf_capacity(grid, ::ForQueries) = 1
     subtree(grid, cells; leaf_capacity = Balanced())
     subtree(grid, s::Subset; leaf_capacity = Balanced())
 
-A tree over the cells at positions `cells` of `grid` whose leaves emit
-**`grid`'s** positions (parent positions): the grid's own tree,
+A tree over the cells at indices `cells` of `grid` whose leaves emit
+**`grid`'s** indices (parent indices): the grid's own tree,
 `treeify(grid; leaf_capacity)`, restricted to `cells` by a
 [`MaskedCursor`](@ref), whatever package built that tree. The restriction
 keeps `cells` lazy (a range stays a range), prunes children by
-[`position_span`](@ref), filters leaves by membership and starts at the
+[`index_span`](@ref), filters leaves by membership and starts at the
 deepest node that alone may hold members, so a chunk roots at its own node in
 O(depth). `cells` must be strictly ascending (an unsorted vector is sorted
-first); a [`Subset`](@ref) of this very grid restricts to its positions.
+first); a [`Subset`](@ref GridInterface.Subsets.Subset) of this very grid restricts to its parent indices.
 
 Dispatch on the collection lets a typed one build in O(1): a raster tile type
-starts the provider's quadtree at the tile, a multi-level set's chunk its
-cursor at its root. The exception is a grid with no tree of its own, whose
+starts the provider's quadtree at the tile, a provider's chunk its tree at the
+chunk's own node. The exception is a grid with no tree of its own, whose
 `treeify` would be GridInterface's R-tree over the whole grid (see
 [`SubtreeCapacity`](@ref)): its subtree is the R-tree over just `cells`.
 
@@ -145,7 +157,7 @@ _capacity(grid, n::Integer) = Int(n)
 SpatialTreeInterface's weight of a node (its number of entries, or an
 estimate that never grows going down the tree), by which a dual traversal
 chooses the side to open. GridInterface adds methods for its own trees and
-wrappers: a hierarchy cursor's window size, a quadtree block's cell count, a
+wrappers: a quadtree block's cell count, a
 [`GridAndTree`](@ref)'s stored tree's weight, a [`MaskedCursor`](@ref)'s
 span overlap with its members.
 """
@@ -156,7 +168,7 @@ split_weight
 
 SpatialTreeInterface's leaf indices under `node`, in traversal order, without
 computing extents. GridInterface's trees answer in O(1) where the leaves
-occupy a contiguous window (a hierarchy cursor's keys, a quadtree block); a
+occupy a contiguous window (a quadtree block); a
 [`MaskedCursor`](@ref) answers the members under the node.
 """
 subtree_indices
@@ -172,87 +184,46 @@ Generic: the root extent of `treeify(grid)`. Named `grid_extent` rather than
 grid_extent(grid) = STI.node_extent(treeify(grid))
 
 # ---------------------------------------------------------------------------
-# Queries: candidates by extent, then an exact predicate.
+# A grid paired with a tree: the unit engines consume.
 # ---------------------------------------------------------------------------
 
 """
-    abstract type QueryPredicate
+    GridAndTree(grid, tree)
+    GridAndTree(grid; leaf_capacity = Balanced())   # = GridAndTree(grid, treeify(grid; leaf_capacity))
 
-What [`query`](@ref) tests each candidate cell against. The region `r` is a
-GeoInterface polygon or multipolygon (with `UnitSphericalPoint` vertices on
-the sphere), an `Extents.Extent`, or (sphere) a `SphericalCap`:
+What flows into an engine (a conservative regridder, a chunked plan): a grid
+paired with a tree. Engines ask the tree traversal questions and the grid
+everything else (cells, polygons, areas, manifold), so the tree itself needs
+no reference back to its grid. The pair forwards every grid verb to `grid`,
+returns `tree` from `treeify` whatever the hint or capacity, and forwards
+`split_weight` and `subtree_indices` to `tree`. Point location and queries on
+the pair descend the stored tree.
 
-| predicate | a cell is selected when |
-|---|---|
-| [`Intersects`](@ref)`(r)` | the closed cell and `r` share at least a point |
-| [`Within`](@ref)`(r)` | the cell lies inside `r` (boundaries may touch) |
-| [`Contains`](@ref)`(r)` | the cell contains all of `r` |
-| [`CentroidIn`](@ref)`(r)` | [`cell_centroid`](@ref) lies in closed `r` |
+Wrap once to reuse an expensive tree (an R-tree, a cap-cached cursor, a
+provider's own tree) wherever a grid is accepted: this is the only tree cache
+in GridInterface. With `tree = subtree(grid, cells)` the leaves emit `grid`'s
+cell indices.
 
-**A lon/lat `Extents.Extent{(:X,:Y)}` on the sphere** is read as DGG reads it:
-the box boundary sampled every 2° or finer along its parallels and meridians,
-joined by great-circle arcs, as a polygon. Candidates come from the cap that
-covers it ([`query_region`](@ref)); the predicate is then exact against that
-polygon. On the plane an `Extent` is the rectangle.
+A tree does not survive chunking: `chunks` and `subtree` of the pair answer for
+the inner grid. Cache per chunk instead, as `GridAndTree(chunk, treeify(chunk))`.
 """
-abstract type QueryPredicate end
-"Select cells sharing at least a point with the region (closed sets)."
-struct Intersects{G} <: QueryPredicate
-    region::G
+struct GridAndTree{G,T} <: AbstractWrappedGrid
+    grid::G
+    tree::T
 end
-"Select cells lying inside the region (touching its boundary allowed)."
-struct Within{G} <: QueryPredicate
-    region::G
-end
-"Select cells that contain the whole region."
-struct Contains{G} <: QueryPredicate
-    region::G
-end
-"Select cells whose centroid lies in the closed region."
-struct CentroidIn{G} <: QueryPredicate
-    region::G
-end
+GridAndTree(grid; leaf_capacity=Balanced()) = GridAndTree(grid, treeify(grid; leaf_capacity))
 
-"""
-    query(grid, pred::QueryPredicate) -> Vector{Int}
-    query(grid, region)                    # = query(grid, Intersects(region))
+Base.parent(g::GridAndTree) = g.grid
+treeify(g::GridAndTree; kw...) = g.tree
+treeify(g::GridAndTree, ::LeafHint) = g.tree
+treeify(g::GridAndTree, ::Integer) = g.tree
+split_weight(g::GridAndTree) = split_weight(g.tree)
+subtree_indices(g::GridAndTree) = subtree_indices(g.tree)
+grid_extent(g::GridAndTree) = STI.node_extent(g.tree)
 
-Ascending positions of the cells satisfying `pred` (see
-[`QueryPredicate`](@ref) for the predicates and the reading of a lon/lat extent
-on the sphere). Candidates come from descending
-`treeify(grid; leaf_capacity = ForQueries())` (a [`GridAndTree`](@ref)'s stored
-tree) with the region's covering extent; the exact test runs on each candidate
-(extension). A provider with a dedicated query engine overrides it. Nothing is
-cached: a caller who queries repeatedly wraps the grid once in `GridAndTree`.
-"""
-query(grid, pred::QueryPredicate) = fallback_query(best_manifold(grid), grid, pred)
-query(grid, region) = query(grid, Intersects(region))
-
-"""
-    query_candidates(grid, region) -> Vector{Int}
-
-Ascending positions of the cells whose [`cell_extent`](@ref) intersects the
-covering extent of `region` (no exact test: a superset of every predicate's
-answer).
-"""
-function query_candidates(grid, region)
-    m = best_manifold(grid)
-    q = query_region(m, region)
-    out = Int[]
-    STI.depth_first_search(e -> Extents.intersects(e, q), treeify(grid; leaf_capacity=ForQueries())) do i
-        push!(out, i)
-        nothing
-    end
-    return sort!(out)
-end
-
-"""
-    query_region(manifold, region)
-
-The covering extent of `region` in the grid's own extent type. Identity for an
-extent of the right type; the extension maps a lon/lat `Extents.Extent` to a
-covering `SphericalCap` on the sphere and a polygon to its covering extent.
-"""
-query_region(m, region) = fallback_region_extent(m, region)
-query_region(::Any, ext::Extents.Extent) = ext
-query_region(::Any, ext::SphericalCap) = ext
+# --- Wrapper forwards (forwarding.jl) ---------------------------------------
+forward_wrapped!(@__MODULE__, :trees,
+    (:leaf_capacity, (LeafHint,)), (:leaf_capacity, (Balanced,)), (:leaf_capacity, (ForSweeps,)),
+    (:leaf_capacity, (ForQueries,)), (:treeify, (LeafHint,)), (:treeify, (Integer,)),
+    (:subtree, (AbstractVector{<:Integer},)), (:grid_extent, ()))
+# `(:subtree, (Subset,))` needs `Subset`: registered in subsets.jl.

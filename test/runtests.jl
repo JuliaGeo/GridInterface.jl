@@ -21,23 +21,23 @@ expected_fails(laws) = ZERO_ALLOC ? laws : filter(l -> !occursin("allocates noth
 @testset "identity" begin
     g = TinyPlanar(3, 2)
     @test ncells(g) == 6
-    @test cellindex(g, 4) == 4
-    @test_throws BoundsError cellindex(g, 0)
-    @test_throws BoundsError cellindex(g, 7)
+    @test cell_id(g, 4) == 4
+    @test_throws BoundsError cell_id(g, 0)
+    @test_throws BoundsError cell_id(g, 7)
     @test localindex(g, 5) == 5
     @test localindex(g, 9) === nothing
-    @test cellindextypes(g) == (Int,)
-    @test cellindex(g, 2, Int) == 2
-    @test_throws ArgumentError cellindex(g, 2, Float64)
+    @test cellidtypes(g) == (Int,)
+    @test cell_id(g, 2, Int) == 2
+    @test_throws ArgumentError cell_id(g, 2, Float64)
     @test globalindex(g, 3) == 3
-    @test GrI.toindex(g, 2, Index(Local())) == 2
-    @test GrI.toindex(g, 2, Index(Global())) == 2
-    sys = QuadSystem(4); lg = levelgrid(sys, 2)
-    @test cellindex(lg, 5) == QuadCell(2, 4)
-    @test localindex(lg, QuadCell(2, 4)) == 5
-    @test localindex(lg, QuadCell(1, 0)) === nothing
-    @test level(cellindex(lg, 1)) == 2
-    @test GrI.toindex(lg, 3, Index(QuadCell)) == QuadCell(2, 2)
+    @test GrI.Indices.toindex(g, 2, Index(Local())) == 2
+    @test GrI.Indices.toindex(g, 2, Index(Global())) == 2
+    ig = IdPlanar(3, 2)                       # typed ids
+    @test cell_id(ig, 5) == PlanarCell(1, 1)
+    @test localindex(ig, PlanarCell(1, 1)) == 5
+    @test localindex(ig, PlanarCell(3, 0)) === nothing
+    @test cellidtypes(ig) == (PlanarCell,)
+    @test GrI.Indices.toindex(ig, 3, Index(PlanarCell)) == PlanarCell(2, 0)
 end
 
 @testset "geometry" begin
@@ -63,10 +63,10 @@ end
     g = TinyPlanar(3, 2)
     @test cellat(g, (0.5, 0.5)) == 1
     @test cellat(g, (2.5, 1.5)) == 6
-    @test cellat(g, (1.0, 0.5)) == 1          # shared edge: lowest position
+    @test cellat(g, (1.0, 0.5)) == 1          # shared edge: lowest index
     @test cellat(g, (5.0, 5.0)) === nothing
     bag = PolygonBag()
-    @test cellat(bag, (1.5, 1.5)) == 1        # overlap: lowest position
+    @test cellat(bag, (1.5, 1.5)) == 1        # overlap: lowest index
     @test cellat(bag, (2.5, 2.5)) == 2
     @test cellat(bag, (12.0, 2.0)) === nothing  # in the hole
     @test cellat(bag, (22.5, 0.5)) == 4         # second part of the multipolygon
@@ -74,9 +74,9 @@ end
     for i in 1:ncells(s)
         @test cellat(s, cell_centroid(s, i)) == i
     end
-    lg = levelgrid(QuadSystem(4), 3)
-    @test cellat(lg, (0.3, 0.7)) == GrI.fallback_cellat(GOC.Planar(), lg, (0.3, 0.7))
-    @test_noalloc cellat(lg, (0.3, 0.7))
+    rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))     # analytic location
+    @test cellat(rg, (3.3, 7.7)) == GrI.fallback_cellat(GOC.Planar(), rg, (3.3, 7.7))
+    @test_noalloc cellat(rg, (3.3, 7.7))
 end
 
 @testset "tree" begin
@@ -89,56 +89,22 @@ end
     @test treeify(gt) === t
     @test ncells(gt) == 12 && cell_area(gt, 3) == cell_area(g, 3) && cellat(gt, (1.5, 0.5)) == 2
     @test query(g, Extents.Extent(X=(0.5, 1.5), Y=(0.5, 0.6))) == [1, 2]
-    sys = QuadSystem(5); lg = levelgrid(sys, 4)
-    ct = treeify(lg)
-    @test ct isa HierarchyCursor
-    @test leaves(ct) == 1:ncells(lg)
-    @test_noalloc treeify(lg)
-    @test leaves(subtree(lg, [3, 40, 41, 200])) == [3, 40, 41, 200]
-    s = subset(lg, 17:32)
+    rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))     # a grid with its own tree
+    ct = treeify(rg)
+    @test ct isa Structured.TopDownQuadtreeCursor
+    @test leaves(ct) == 1:ncells(rg)
+    @test_noalloc treeify(rg)
+    @test leaves(subtree(rg, [3, 40, 41, 200])) == [3, 40, 41, 200]
+    s = subset(rg, 17:32)
     @test leaves(treeify(s)) == 1:16
-end
-
-@testset "subtree_indices under a root index" begin
-    # STI's default: leaf indices depth-first, in traversal order
-    walk(n) = STI.isleaf(n) ? Int[i for (i, _) in STI.child_indices_extents(n)] :
-              reduce(vcat, (walk(c) for c in STI.getchild(n)); init=Int[])
-    allnodes(n) = STI.isleaf(n) ? Any[n] : reduce(vcat, (allnodes(c) for c in STI.getchild(n)); init=Any[n])
-    agrees(t) = all(n -> collect(subtree_indices(n)) == walk(n), allnodes(t))
-    rq = RootedQuad(QuadSystem(5)); lg = levelgrid(rq.q, 3)
-    t = GrI.HierarchyCursor(GrI.LevelFrontier(lg, rq, 3))
-    groups = filter(n -> n.gl >= 1, allnodes(t))      # the top node and four groups of four roots
-    @test length(groups) == 5
-    for g in groups
-        @test collect(subtree_indices(g)) == walk(g)
-        @test length(subtree_indices(g)) == (g.gl == 2 ? 64 : 16)
-    end
-    @test agrees(t)
-    @test sort(subtree_indices(t)) == 1:64
-    keys = [3, 9, 17, 18, 40, 41, 60]
-    for emit in (false, true)
-        st = GrI.HierarchyCursor(GrI.SubsetFrontier(lg, rq, 3, keys, emit))
-        @test agrees(st)
-        @test sort(subtree_indices(st)) == (emit ? keys : 1:7)
-    end
-    m = MultiLevelSet(rq, [QuadCell(2, 0), QuadCell(3, 4), QuadCell(3, 5), QuadCell(3, 6), QuadCell(3, 7),
-                           QuadCell(2, 2), QuadCell(2, 9), QuadCell(3, 60)])
-    mt = treeify(m)
-    @test mt isa HierarchyCursor && any(n -> n.gl >= 1, allnodes(mt))
-    @test agrees(mt)
-    @test sort(subtree_indices(mt)) == 1:ncells(m)
-    @test agrees(subtree(m, [2, 5, 7]))
-    gt = GridAndTree(lg, t)
-    @test subtree_indices(gt) == subtree_indices(t)
-    @test split_weight(gt) == split_weight(t) == 64
 end
 
 @testset "subsets and chunks" begin
     g = TinyPlanar(4, 3)
     s = subset(g, [2, 3, 6, 7])
     @test ncells(s) == 4 && parent(s) === g
-    @test cellindex(s, 3) == 6
-    @test globalindex(s, cellindex(s, 3)) == 6
+    @test cell_id(s, 3) == 6
+    @test globalindex(s, cell_id(s, 3)) == 6
     @test localindex(s, 7) == 4 && localindex(s, 1) === nothing
     @test cell_boundary(s, 1) == cell_boundary(g, 2)
     @test gridrelation(s) isa ParentGrid
@@ -146,11 +112,14 @@ end
     @test border(s) == [1, 2, 3, 4]
     @test isempty(interior(s))
     @test neighbors(s, 1; connectivity=Edge()) |> sort == [2, 3]
-    lg = levelgrid(QuadSystem(3), 2)
-    ch = chunks(lg)
+    rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))
+    ch = chunks(rg, (8, 8))
     @test length(ch) == 4
-    @test sort(reduce(vcat, [collect(parentpositions(c)) for c in ch])) == 1:16
-    @test grid_extent(ch[2]) == Extents.Extent(X=(0.5, 1.0), Y=(0.0, 0.5))
+    @test sort(reduce(vcat, [collect(parentindices(c)) for c in ch])) == 1:256
+    @test grid_extent(ch[2]) == Extents.Extent(X=(8.0, 16.0), Y=(0.0, 8.0))
+    # a subset's extent is its parent's answer: the members' union by default
+    @test grid_extent(subset(g, [2, 3, 6, 7])) == Extents.Extent(X=(1.0, 3.0), Y=(0.0, 2.0))
+    @test grid_extent(subset(subset(g, [2, 3, 6, 7]), [1, 3])) == Extents.Extent(X=(1.0, 2.0), Y=(0.0, 2.0))
 end
 
 @testset "neighbours" begin
@@ -163,8 +132,8 @@ end
     s = TinyCubeSphere(2)
     @test length(neighbors(s, 1)) == 7               # cube corner: 3-valent vertex
     @test length(neighbors(s, 1; connectivity=Edge())) == 4
-    lg = levelgrid(QuadSystem(3), 2)
-    @test sort(neighbors(lg, 1)) == sort(GrI.fallback_neighbors(GOC.Planar(), lg, 1, Vertex()))
+    rg = RegularGrid(collect(0.0:1.0:4.0), collect(0.0:1.0:4.0))       # analytic neighbours
+    @test sort(neighbors(rg, 1)) == sort(GrI.fallback_neighbors(GOC.Planar(), rg, 1, Vertex()))
 end
 
 @testset "dual" begin
@@ -223,7 +192,7 @@ end
     # analytic keys without a numbering: the numbering is derived and held by the dual
     k = KeyedPlanar(3, 2)
     @test vertices_are_analytic(k) && !vertex_numbering_is_analytic(k)
-    @test nvertices(k) == 12 && dual(k).table isa GrI.VertexNumbering && GridAndVertices(k).table isa GrI.VertexNumbering
+    @test nvertices(k) == 12 && dual(k).table isa GrI.Vertices.VertexNumbering && GridAndVertices(k).table isa GrI.Vertices.VertexNumbering
     @test all(v -> vertex_index(k, vertex_key(k, v)) == v, 1:12)
     @test collect(cell_vertices(k, 5)) == collect(cell_vertices(TinyPlanar(3, 2), 5))
     rep = check_grid(k; name="KeyedPlanar")
@@ -231,37 +200,6 @@ end
     any(r -> r.status === :fail, rep.results) && print_report(rep)
     rep = check_grid(dual(k); name="dual of KeyedPlanar")
     @test [r.law for r in rep.results if r.status === :fail] == expected_fails(dual_fails)
-end
-
-@testset "hierarchy and multi-level sets" begin
-    sys = QuadSystem(6)
-    @test ancestor(sys, QuadCell(3, 27), 1) == QuadCell(1, 27 >> 4)
-    @test descendant_range(sys, QuadCell(1, 2), 3) == 33:48
-    @test @inferred(levelgrid(sys, 3)) isa QuadLevelGrid
-    cells = [QuadCell(1, 0), QuadCell(1, 1), QuadCell(2, 8), QuadCell(2, 9), QuadCell(3, 40), QuadCell(3, 41),
-             QuadCell(3, 42), QuadCell(3, 43), QuadCell(2, 11), QuadCell(1, 3)]
-    m = MultiLevelSet(sys, cells)
-    @test ncells(m) == 10
-    @test GrI.check_antichain(m)
-    @test_throws ArgumentError MultiLevelSet(sys, [QuadCell(1, 0), QuadCell(2, 1)])
-    @test localindex(m, QuadCell(3, 42)) !== nothing
-    @test cellindex(m, localindex(m, QuadCell(2, 11))) == QuadCell(2, 11)
-    @test system(m) === sys && gridrelation(m) isa ParentSystem
-    @test_throws ArgumentError globalindex(m, QuadCell(1, 0))
-    @test tessellation(m) isa Tessellating
-    @test conformity(m) isa NonConforming
-    @test_throws ArgumentError dual(m)
-    @test leaves(treeify(m)) == 1:10
-    @test location_is_analytic(m)
-    @test cellat(m, (0.1, 0.1)) == localindex(m, QuadCell(1, 0))
-    @test cellat(m, (0.6, 0.6)) == localindex(m, QuadCell(1, 3))
-    @test cell_area(m, localindex(m, QuadCell(3, 40))) ≈ 1 / 64
-    @test sum(cell_area(m, i) for i in 1:ncells(m)) ≈ 1.0
-    @test @inferred(cell_centroid(m, 3)) isa Tuple{Float64,Float64}
-    sweep(m) = (s = 0.0; for i in 1:ncells(m); s += cell_centroid(m, i)[1]; end; s)
-    sweep(m)
-    @test_noalloc sweep(m)
-    @test_noalloc treeify(m)
 end
 
 @testset "round-one revisions" begin
@@ -318,10 +256,10 @@ end
 
     # collections: three spaces, algebra, cellsat, query predicates
     a = subset(p, [1, 2, 3, 4]); b = subset(p, [3, 4, 5, 6])
-    @test parentpositions(union(a, b)) == 1:6
-    @test parentpositions(intersect(a, b)) == [3, 4]
-    @test parentpositions(setdiff(a, b)) == [1, 2]
-    @test parentpositions(grow(subset(p, [13]), 1)) == [7, 8, 9, 12, 13, 14, 17, 18, 19]
+    @test parentindices(union(a, b)) == 1:6
+    @test parentindices(intersect(a, b)) == [3, 4]
+    @test parentindices(setdiff(a, b)) == [1, 2]
+    @test parentindices(grow(subset(p, [13]), 1)) == [7, 8, 9, 12, 13, 14, 17, 18, 19]
     @test cellsat(bag, (1.5, 1.5)) == [1, 2]
     box = Extents.Extent(X=(0.5, 2.0), Y=(0.5, 2.0))
     @test query(p, Intersects(box)) == [1, 2, 3, 6, 7, 8, 11, 12, 13]
@@ -332,25 +270,16 @@ end
     @test !isempty(q) && all(i -> 2 <= (i - 1) ÷ 12 <= 3, q)
     @test query(g, CentroidIn(Extents.Extent(X=(-180.0, 180.0), Y=(60.0, 90.0)))) == 61:72
 
-    # chunks: lazy, chunkat, subsets and multi-level sets
-    sys = QuadSystem(6); lg = levelgrid(sys, 4)
-    ch = chunks(lg, 1)
-    @test length(ch) == 4 && chunkat(ch, 200) == 4 && 200 in parentpositions(ch[4])
-    @test_noalloc chunks(lg, 2)
-    sub = subset(lg, 60:140)
-    sc = chunks(sub, 1)
-    @test sum(ncells, sc) == 81
-    m = MultiLevelSet(sys, [QuadCell(1, 0), QuadCell(2, 4), QuadCell(2, 5), QuadCell(2, 6), QuadCell(2, 7), QuadCell(1, 2), QuadCell(1, 3)])
-    mc = chunks(m, 2)
-    @test sum(ncells, mc) == 7 && length(mc) == 7                              # a coarse member is its own chunk
-    em = expand_to_reference(m)
-    @test ncells(em) == sum(c -> length(descendant_range(sys, c, m.reference_level)), m.cells) && parent(em) isa QuadLevelGrid
-    @test leaves(subtree(lg, subset(lg, 17:32))) == 17:32
-    @test system(lg) === sys && level(lg) == 4
+    # chunks: lazy, chunkat, a provider's second chunking
+    rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))
+    ch = chunks(rg, (8, 8))
+    @test length(ch) == 4 && chunkat(ch, 200) == 3 && 200 in parentindices(ch[3])
+    @test length(chunks(rg, (4, 4))) == 16
+    @test leaves(subtree(rg, subset(rg, 17:32))) == 17:32
 end
 
 @testset "restriction: the grid's own tree over a subset of its cells" begin
-    sys = QuadSystem(5); g = levelgrid(sys, 4)
+    g = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))   # its own quadtree, 2x2 leaves
     walk(n) = STI.isleaf(n) ? Int[i for (i, _) in STI.child_indices_extents(n)] :
               reduce(vcat, (walk(c) for c in STI.getchild(n)); init=Int[])
     depth(n) = STI.isleaf(n) ? 0 : 1 + maximum(depth, STI.getchild(n))
@@ -358,41 +287,41 @@ end
                  reduce(vcat, (entries(c) for c in STI.getchild(n)); init=Tuple{Int,Any}[])
     # spans: every tree GridInterface builds answers, the R-tree does not
     t = treeify(g)
-    @test position_span(t) == 1:ncells(g)
-    @test all(c -> position_span(c) == subtree_indices(c), STI.getchild(t))
-    @test position_span(treeify(TinyPlanar(6, 5))) === nothing
-    # a chunk roots at its own node (the chunk's root cell): the span is the chunk
-    c = chunks(g, 2)[3]
+    @test span_range(index_span(t)) == 1:ncells(g)
+    @test all(c -> sort(collect(subtree_indices(c))) == filter(i -> span_mayhold(index_span(c), [i]), 1:ncells(g)), STI.getchild(t))
+    @test index_span(treeify(TinyPlanar(6, 5))) === nothing
+    # a chunk roots at its own node (the tile's block): the span is the chunk
+    c = chunks(g, (8, 8))[3]
     st = subtree(g, c)
-    @test st.cells === parentpositions(c) && position_span(st) == parentpositions(c)
-    @test st.node.id == c.root && position_span(st.node) == parentpositions(c) && depth(st) < depth(t)
-    @test split_weight(st) == ncells(c) && subtree_indices(st) == parentpositions(c) && walk(st) == parentpositions(c)
+    @test sort(collect(subtree_indices(st))) == sort(collect(parentindices(c))) && depth(st) < depth(t)
+    @test split_weight(st) == ncells(c) && sort!(walk(st)) == sort(collect(parentindices(c)))
+    @test filter(i -> span_mayhold(index_span(st), [i]), 1:ncells(g)) == sort(collect(parentindices(c)))
     @test_noalloc subtree(g, c)
     # a vector of members prunes by span and filters leaves; emitted in leaf order
     v = [3, 40, 41, 200, 201, 202, 203, 255]
     sv = subtree(g, v)
-    @test sort!(walk(sv)) == v && sort(subtree_indices(sv)) == v && split_weight(sv) == split_weight(sv.node)
-    @test STI.nchild(sv) == 2 && all(c -> !isempty(walk(c)), STI.getchild(sv))      # quarters 1 and 4 hold members
+    @test sort!(walk(sv)) == v && sort(subtree_indices(sv)) == v && split_weight(sv) <= split_weight(sv.node)
+    @test STI.nchild(sv) == 4 && all(c -> !isempty(walk(c)), STI.getchild(sv))      # every quarter holds members
     @test STI.getchild(sv, 2) == collect(STI.getchild(sv))[2]
     @test sort!(walk(subtree(g, [255, 3, 40]))) == [3, 40, 255]                          # unsorted members are sorted
-    @test position_span(subtree(g, 201:204)) == 201:204 && STI.isleaf(subtree(g, 201:204))
+    @test sort!(walk(subtree(g, 201:204))) == 201:204
     @test STI.nchild(subtree(g, Int[])) == 0 && isempty(walk(subtree(g, Int[])))
-    # a subset's own tree is the parent's, restricted, emitting the subset's positions
+    # a subset's own tree is the parent's, restricted, emitting the subset's local indices
     s = subset(g, v)
     ts = treeify(s)
-    @test ts isa MaskedCursor{<:HierarchyCursor} && sort!(walk(ts)) == 1:length(v) && sort(subtree_indices(ts)) == 1:length(v)
-    @test position_span(ts) == 1:length(v) && all(e -> e[2] == cell_extent(s, e[1]), entries(ts))
+    @test ts isa MaskedCursor{<:Structured.TopDownQuadtreeCursor} && sort!(walk(ts)) == 1:length(v) && sort(subtree_indices(ts)) == 1:length(v)
+    @test index_span(ts) == 1:length(v) && all(e -> e[2] == cell_extent(s, e[1]), entries(ts))
     r = subset(g, 17:32)
     tr = treeify(r)
-    @test position_span(tr) == 1:16 && walk(tr) == 1:16 && subtree_indices(tr) == 1:16 && split_weight(tr) == 16
+    @test index_span(tr) == 1:16 && sort!(walk(tr)) == 1:16 && sort(subtree_indices(tr)) == 1:16 && split_weight(tr) == 16
     ss = subset(r, [2, 5, 9])           # a subset of a subset restricts twice
-    @test sort!(walk(treeify(ss))) == 1:3 && position_span(treeify(ss)) == 1:3
+    @test sort!(walk(treeify(ss))) == 1:3 && index_span(treeify(ss)) == 1:3
     @test leaves(subtree(r, ss)) == [2, 5, 9]
     # the exception: a grid with no tree of its own keeps the R-tree over just the cells
     p = TinyPlanar(6, 5)
-    @test GrI.own_tree(p, 4) === nothing && !(subtree(p, 1:30) isa MaskedCursor) && leaves(subtree(p, [2, 9])) == [2, 9]
+    @test GrI.Trees.own_tree(p, 4) === nothing && !(subtree(p, 1:30) isa MaskedCursor) && leaves(subtree(p, [2, 9])) == [2, 9]
     @test !(treeify(subset(p, 1:4)) isa MaskedCursor) && leaves(treeify(subset(p, 1:4))) == 1:4
-    @test GrI.own_tree(g, 4) isa HierarchyCursor && Int(GrI.SubtreeCapacity(3)) == 3 && GrI.SubtreeCapacity(3) == 3 && max(GrI.SubtreeCapacity(3), 2) == 3
+    @test GrI.Trees.own_tree(g, 4) isa Structured.TopDownQuadtreeCursor && Int(GrI.Trees.SubtreeCapacity(3)) == 3 && GrI.Trees.SubtreeCapacity(3) == 3 && max(GrI.Trees.SubtreeCapacity(3), 2) == 3
     # a lattice block: three rows of two from a stride of ten; the rows' gaps hold nothing
     b = LatticeBlock(11, 2, 10, 3)
     @test span_range(b) == 11:32 && span_mayhold(b, 11:12) && span_mayhold(b, 32:40) && span_mayhold(b, 1:11)
@@ -410,7 +339,7 @@ end
     # (a) the leaves emit exactly `want`, once each; (b) every node and leaf extent
     # bounds its members' cells; (c) `subtree_indices` is the members in traversal
     # order; (d) `split_weight` bounds the members and never grows going down.
-    # `pos(k)` is the grid position an emitted `k` names.
+    # `pos(k)` is the grid's cell index that an emitted `k` names.
     function laws(t, want, grid, pos)
         ok = true
         function visit(n, w0)
@@ -432,28 +361,20 @@ end
         scatter(m, k) = sort!(unique([mod(i * 7919 + k * 104729, N) + 1 for i in 1:m]))
         sets = Any[1:N, 2:N÷3, N÷2:N, [N ÷ 2], N:N, scatter(5, 1), scatter(N ÷ 4, 2), scatter(N ÷ 2, 3), Int[], 1:0]
         ch = chunks(grid)
-        ch === nothing || append!(sets, (ch[1], ch[length(ch)], collect(parentpositions(ch[(length(ch) + 1) ÷ 2]))))
+        ch === nothing || append!(sets, (ch[1], ch[length(ch)], collect(parentindices(ch[(length(ch) + 1) ÷ 2]))))
         return sets
     end
-    sys = QuadSystem(5); qg = levelgrid(sys, 4)
-    grids = (("HierarchyCursor", qg), ("TopDownQuadtreeCursor", RegularGrid(collect(0.0:1.0:24.0), collect(0.0:1.0:6.0))),
+    grids = (("TopDownQuadtreeCursor", RegularGrid(collect(0.0:1.0:24.0), collect(0.0:1.0:6.0))),
              ("FaceRootTree", TinyCubeSphere(4)), ("R-tree", TinyPlanar(7, 5)))
     for (name, g) in grids, cs in cellsets(g), hint in (ForQueries(), Balanced(), ForSweeps())
-        cells = collect(Int, cs isa GrI.AbstractGrid ? parentpositions(cs) : cs)
+        cells = collect(Int, cs isa GrI.AbstractGrid ? parentindices(cs) : cs)
         name == "R-tree" && isempty(cells) && continue      # an R-tree over no cells does not build
         @test laws(subtree(g, cs; leaf_capacity=hint), cells, g, identity)
         cs isa GrI.AbstractGrid && continue
-        # (e) a subset's own tree emits its own positions, which name the parent's cells
+        # (e) a subset's own tree emits its local indices, which name the parent's cells
         s = subset(g, cells)
         @test laws(treeify(s; leaf_capacity=hint), collect(1:length(cells)), g, k -> cells[k])
         @test all(k -> cell_extent(s, k) == cell_extent(g, cells[k]), unique([1, length(cells)]) ∩ (1:length(cells)))
-    end
-    # the same laws over a selection cursor, which no test system's own tree is
-    sel = GrI.SelectionCursor(GrI.LevelFrontier(qg, sys, 4); bucket=4)
-    for cs in cellsets(qg)
-        cells = collect(Int, cs isa GrI.AbstractGrid ? parentpositions(cs) : cs)
-        @test laws(MaskedCursor{false}(sel, cells), cells, qg, identity)
-        @test laws(MaskedCursor{true}(sel, cells), collect(1:length(cells)), qg, k -> cells[k])
     end
     # a lattice block against a vector is exact: members in the row gaps hold nothing,
     # so one member under a wide face roots the restriction at its leaf
@@ -466,36 +387,26 @@ end
 
 @testset "intents and wrappers" begin
     maxleaf(t) = STI.isleaf(t) ? length(STI.child_indices_extents(t)) : maximum(maxleaf, STI.getchild(t); init=0)
-    sys = QuadSystem(5); g = levelgrid(sys, 4)
-    @test leaf_capacity(g, Balanced()) == 4 && leaf_capacity(g, ForSweeps()) == 8 && leaf_capacity(g, ForQueries()) == 1
+    g = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))   # its own quadtree, intents tuned
+    @test leaf_capacity(g, Balanced()) == 4 && leaf_capacity(g, ForSweeps()) == 16 && leaf_capacity(g, ForQueries()) == 4
     ts = treeify(g; leaf_capacity=ForSweeps())
-    @test ts isa HierarchyCursor && ts.bucket == 8
+    @test ts isa Structured.TopDownQuadtreeCursor && ts isa typeof(treeify(g, 16))
     @test maxleaf(ts) <= leaf_capacity(g, ForSweeps()) && leaves(ts) == 1:ncells(g)
-    @test maxleaf(treeify(g; leaf_capacity=ForQueries())) == 1
+    @test maxleaf(treeify(g; leaf_capacity=ForQueries())) <= 4
     @test maxleaf(treeify(g, 3)) <= 3 && leaves(treeify(g, 3)) == 1:ncells(g)
-    @test treeify(g).bucket == 4 && treeify(g, Balanced()) == treeify(g)
-    @test_noalloc treeify(g; leaf_capacity=ForSweeps())
-    # a bucketed leaf builds its entries once per visit; a one-cell leaf stays lazy
-    firstleaf(t) = STI.isleaf(t) ? t : firstleaf(first(STI.getchild(t)))
-    @test STI.child_indices_extents(firstleaf(ts)) isa Vector
-    @test STI.child_indices_extents(firstleaf(treeify(g; leaf_capacity=ForQueries()))) isa GrI.LeafEntries
-    # a cell node's children infer concretely (the root takes its ids from `rootcells`)
-    @test isconcretetype(only(Base.return_types(STI.getchild, (typeof(firstleaf(ts)),))))
+    @test treeify(g, Balanced()) == treeify(g)
     # subtree takes the same keyword, on every route: the grid's own tree, restricted
-    @test subtree(g, 5:40) isa MaskedCursor{<:HierarchyCursor}
-    @test subtree(g, 5:40).node.bucket == 4 && subtree(g, 5:40; leaf_capacity=ForSweeps()).node.bucket == 8
-    @test subtree(g, 5:40; leaf_capacity=3).node.bucket == 3 && leaves(subtree(g, 5:40; leaf_capacity=3)) == 5:40
-    @test subtree(g, subset(g, 17:32); leaf_capacity=ForSweeps()).node.bucket == 8
-    @test subtree(g, chunks(g, 2)[3]; leaf_capacity=ForSweeps()).node.bucket == 8
+    @test subtree(g, 5:40) isa MaskedCursor{<:Structured.TopDownQuadtreeCursor}
+    @test subtree(g, 5:40).node isa typeof(treeify(g)) && subtree(g, 5:40; leaf_capacity=ForSweeps()).node isa typeof(ts)
+    @test subtree(g, 5:40; leaf_capacity=3).node isa typeof(treeify(g, 3)) && leaves(subtree(g, 5:40; leaf_capacity=3)) == 5:40
+    @test subtree(g, subset(g, 17:32); leaf_capacity=ForSweeps()).node isa typeof(ts)
+    @test subtree(g, chunks(g, (8, 8))[3]; leaf_capacity=ForSweeps()) isa typeof(ts)
     # the R-tree fallback takes the capacity as its node capacity (floored at 2)
     p = TinyPlanar(6, 5)
     @test maxleaf(treeify(p; leaf_capacity=ForSweeps())) <= 8 && leaves(treeify(p; leaf_capacity=ForSweeps())) == 1:30
     @test maxleaf(treeify(p; leaf_capacity=ForQueries())) <= 2 && leaves(treeify(p, 5)) == 1:30
+    @test leaf_capacity(p, Balanced()) == 4 && leaf_capacity(p, ForSweeps()) == 8 && leaf_capacity(p, ForQueries()) == 1
     @test leaf_capacity(subset(p, 1:4), ForSweeps()) == 8
-    # subtree of a multi-level set takes the capacity on the fallback too
-    m = MultiLevelSet(sys, [QuadCell(1, 0), QuadCell(1, 1), QuadCell(1, 2), QuadCell(2, 12), QuadCell(2, 13), QuadCell(2, 14), QuadCell(2, 15)])
-    @test leaves(treeify(m; leaf_capacity=ForSweeps())) == 1:7 && maxleaf(treeify(m; leaf_capacity=ForQueries())) == 1
-    @test subtree(m, [2, 5, 7]; leaf_capacity=ForSweeps()).bucket == 8 && leaves(subtree(m, [2, 5, 7]; leaf_capacity=2)) == [2, 5, 7]
     @test maxleaf(subtree(p, 1:30; leaf_capacity=ForSweeps())) <= 8 && leaves(subtree(p, 1:30; leaf_capacity=3)) == 1:30
     # GridAndTree: the stored tree for every hint and an integer
     t = treeify(g)
@@ -504,39 +415,39 @@ end
         @test treeify(gt; leaf_capacity=h) === t
         @test treeify(gt, h) === t
     end
-    @test treeify(gt) === t && treeify(GridAndTree(g; leaf_capacity=ForSweeps())).bucket == 8
+    @test treeify(gt) === t && treeify(GridAndTree(g; leaf_capacity=ForSweeps())) isa typeof(ts)
     @test split_weight(gt) == split_weight(t) && subtree_indices(gt) == subtree_indices(t)
     @test gt isa AbstractWrappedGrid && !(gt isa AbstractGrid) && isgrid(gt) && parent(gt) === g
-    @test isgrid(g) && !isgrid(1) && !isgrid(QuadLevelGrid) && issystem(sys) && !issystem(g) &&
-          iscellindex(QuadCell(1, 0)) && !iscellindex(3)
-    @test grid_extent(gt) == grid_extent(g) && cellat(gt, (0.3, 0.7)) == cellat(g, (0.3, 0.7))
+    @test isgrid(g) && !isgrid(1) && !isgrid(TinyPlanar) && iscellid(PlanarCell(1, 0)) && !iscellid(3)
+    @test grid_extent(gt) == grid_extent(g) && cellat(gt, (3.3, 7.7)) == cellat(g, (3.3, 7.7))
     # the specific methods win over the forwarding loop
     spec(f, T, args...) = Base.unwrap_unionall(which(f, Tuple{T,args...}).sig).parameters[2]
     @test spec(treeify, typeof(gt), ForQueries) === GridAndTree
     @test spec(treeify, typeof(gt), Int) === GridAndTree
     @test spec(ncells, typeof(gt)) === AbstractWrappedGrid
     # mockchunks: chunks is the mock, chunkat agrees, everything else forwards
-    c = mockchunks(g, LevelChunks(2))
-    @test c isa ChunkedGrid && chunks(c) == chunks(g, 2) && length(chunks(c)) == 16 && length(chunks(g)) == 4
-    @test chunkat(c, 100) == chunkat(chunks(g, 2), 100) == 7 && chunkat(g, 100) == 2
+    c = mockchunks(g, chunks(g, (4, 4)))
+    @test c isa ChunkedGrid && chunks(c) == chunks(g, (4, 4)) && length(chunks(c)) == 16 && length(chunks(g)) == 1
+    @test chunkat(c, 100) == chunkat(chunks(g, (4, 4)), 100) == 5 && chunkat(g, 100) == 1
     @test spec(chunks, typeof(c)) === ChunkedGrid
-    for (f, args) in ((ncells, ()), (cellindex, (5,)), (cell_centroid, (7,)), (cell_extent, (9,)), (cell_area, (1,)),
-                      (cellat, ((0.3, 0.7),)), (level, ()), (system, ()), (cellshape, ()), (best_manifold, ()),
-                      (localindex, (QuadCell(4, 7),)), (maxneighbors, (Edge(),)), (grid_extent, ()))
+    @test chunks(c, (8, 8)) == chunks(g, (8, 8)) && chunks(gt, (8, 8)) == chunks(g, (8, 8))   # a provider's second chunking forwards
+    for (f, args) in ((ncells, ()), (cell_id, (5,)), (cell_centroid, (7,)), (cell_extent, (9,)), (cell_area, (1,)),
+                      (cellat, ((3.3, 7.7),)), (cellshape, ()), (best_manifold, ()),
+                      (localindex, (7,)), (maxneighbors, (Edge(),)), (grid_extent, ()))
         @test f(c, args...) == f(g, args...)
     end
     @test collect(neighbors(c, 6)) == collect(neighbors(g, 6)) && collect(ring(c, 6, 2)) == collect(ring(g, 6, 2))
-    @test collect(cell_boundary(c, 3)) == collect(cell_boundary(g, 3)) && cellindex(c, 2, QuadCell) == cellindex(g, 2)
+    @test collect(cell_boundary(c, 3)) == collect(cell_boundary(g, 3)) && cell_id(c, 2, Int) == cell_id(g, 2)
     @test leaves(treeify(c)) == 1:ncells(g) && leaves(subtree(c, [2, 9])) == [2, 9]
     @test chunks(mockchunks(g, nothing)) === nothing
-    # composition: GridAndTree(mockchunks(subset(g, cells), LevelChunks(k)), t)
+    # composition: GridAndTree(mockchunks(subset(g, cells), chunks), t)
     s = subset(g, 17:48)
-    cs = mockchunks(s, LevelChunks(3))
-    tcs = treeify(cs; leaf_capacity=ForSweeps())     # a tree over the subset's own positions
+    cs = mockchunks(s, [subset(s, k:k+3) for k in 1:4:29])
+    tcs = treeify(cs; leaf_capacity=ForSweeps())     # a tree over the subset's local indices
     gts = GridAndTree(cs, tcs)
     @test treeify(gts) === tcs && leaves(treeify(gts)) == 1:32 && chunks(gts) === chunks(cs) && length(chunks(gts)) == 8
-    @test ncells(gts) == 32 && cellindex(gts, 1) == cellindex(s, 1) && parentpositions(gts) == 17:48
-    @test gridrelation(gts) isa ParentGrid && globalindex(gts, cellindex(gts, 3)) == 19
+    @test ncells(gts) == 32 && cell_id(gts, 1) == cell_id(s, 1) && parentindices(gts) == 17:48
+    @test gridrelation(gts) isa ParentGrid && globalindex(gts, cell_id(gts, 3)) == 19
     @test cell_boundary(gts, 2) == cell_boundary(g, 18) && halo(gts) == halo(s)
     # the point location of a pair descends its stored tree
     pt = GridAndTree(p, treeify(p; leaf_capacity=ForQueries()))
@@ -550,12 +461,12 @@ end
     @test vertex_cells(gv, 5) == vertex_cells(q, 5) && vertex_key(gv, 5) == vertex_key(q, 5)
     D = dual(gv)
     @test D.table === gv.table && ncells(D) == 12 && cellat(D, vertex_point(q, 3)) == 3
-    @test dual(q).table isa GrI.VertexTable
+    @test dual(q).table isa GrI.Vertices.VertexTable
     # no global state: the greps of the outline, on the sources
     files(d) = [joinpath(r, f) for (r, _, fs) in walkdir(joinpath(@__DIR__, "..", d)) for f in fs if endswith(f, ".jl")]
     srcs = vcat(files("src"), files("ext"), files("lib"))
     @test !any(f -> occursin(r"clear_caches!|IdDict|ReentrantLock", read(f, String)), srcs)
-    @test !any(f -> occursin(r"isgrid\(::Type|issystem\(::Type|iscellindex\(::Type", read(f, String)), files("src"))
+    @test !any(f -> occursin(r"isgrid\(::Type|iscellid\(::Type", read(f, String)), files("src"))
 end
 
 @testset "conformance" begin
@@ -576,8 +487,9 @@ end
     rep = check_grid(dual(TinyCubeSphere(2)); name="dual of TinyCubeSphere")
     fails = [r.law for r in rep.results if r.status === :fail]
     @test isempty(fails)
-    rep = test_system(QuadSystem(5); name="QuadSystem")
+    rep = check_laziness(RegularGrid(collect(0.0:1.0:8.0), collect(0.0:1.0:8.0)), RegularGrid(collect(0.0:1.0:32.0), collect(0.0:1.0:32.0)))
     @test any(r -> r.family === :performance && occursin("laziness: cellat", r.law) && r.status === :pass, rep.results)
+    test_grid(IdPlanar(4, 3); name="IdPlanar (typed ids)")
     rep = check_laziness(TinyPlanar(4, 3), TinyPlanar(16, 12))
     @test !any(r -> r.status === :fail, rep.results)
     any(r -> r.status === :fail, rep.results) && print_report(rep)
@@ -588,5 +500,6 @@ include("structured.jl")
 include("structured_defaults.jl")
 include("structured_corners.jl")
 include("streaming_extents.jl")
+include("defaults_and_errors.jl")
 
 end

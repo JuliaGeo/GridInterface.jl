@@ -8,7 +8,7 @@ end
 """
     ConformanceReport
 
-The result of [`check_grid`](@ref) or [`check_system`](@ref): `name`, one
+The result of [`check_grid`](@ref) or [`check_laziness`](@ref): `name`, one
 `LawResult` per law in `results` (family, law, status, detail), the verbs
 answered by generic fallbacks in `fallbacks`, measured `metrics`, and the
 sampling `seed` (printed in the header so a failure reproduces). Summarise
@@ -37,8 +37,30 @@ function sampling_rng(seed, rng)
     return rng, nothing
 end
 
-const FAMILIES = (:identity, :tree, :geometry, :location, :neighbors, :dual, :subsets,
-    :hierarchy, :multilevel, :performance)
+const FAMILIES = (:identity, :tree, :geometry, :location, :neighbors, :dual, :subsets, :performance)
+
+# The families present in a report, in `FAMILIES` order, then any family a
+# caller's own suite added (a provider's laws for its own contract), in the
+# order they first appear.
+function report_families(rep)
+    present = unique(r.family for r in rep.results)
+    return vcat([f for f in FAMILIES if f in present], [f for f in present if !(f in FAMILIES)])
+end
+
+# Merge `sub`'s laws, metrics and fallbacks into `rep`, each tagged `[tag]`:
+# how a suite that runs `check_grid` on a grid it built reports it.
+function _merge!(rep, sub, tag)
+    for r in sub.results
+        push!(rep.results, LawResult(r.family, "[$tag] " * r.law, r.status, r.detail))
+    end
+    for (k, v) in sub.metrics
+        rep.metrics["[$tag] " * k] = v
+    end
+    for f in sub.fallbacks
+        push!(rep.fallbacks, Symbol("[$tag] ", f))
+    end
+end
+
 
 function law!(rep, family, law, status::Symbol, detail="")
     push!(rep.results, LawResult(family, law, status, string(detail)))
@@ -100,7 +122,7 @@ the metrics.
 function print_report(io::IO, rep::ConformanceReport; verbose=false)
     println(io, "== ", rep.name, " ==", rep.seed === nothing ? "" : "  (seed $(rep.seed))")
     st = family_status(rep)
-    println(io, "  ", join(("$f=$(st[f])" for f in FAMILIES if haskey(st, f)), "  "))
+    println(io, "  ", join(("$f=$(st[f])" for f in report_families(rep) if haskey(st, f)), "  "))
     for r in rep.results
         (verbose || r.status in (:fail, :broken, :skip, :info)) || continue
         println(io, "  [", r.status, "] ", r.family, " / ", r.law, isempty(r.detail) ? "" : ": " * r.detail)
@@ -112,7 +134,7 @@ function print_report(io::IO, rep::ConformanceReport; verbose=false)
 end
 print_report(rep::ConformanceReport; kw...) = print_report(stdout, rep; kw...)
 
-# Emit the report as Test results (used by test_grid / test_system): one @test
+# Emit the report as Test results (used by test_grid): one @test
 # per law, a @test_broken per known-broken law, a @test_skip per suite the grid
 # does not claim, and, since `Test` never displays a skip's reason and a
 # summary cannot tell a skip from a known failure, one @info naming every skip
@@ -121,7 +143,7 @@ function emit_tests(rep::ConformanceReport)
     skips = String[]
     broken = String[]
     @testset "$(rep.name)" begin
-        for fam in FAMILIES
+        for fam in report_families(rep)
             rs = filter(r -> r.family === fam, rep.results)
             isempty(rs) && continue
             @testset "$fam" begin

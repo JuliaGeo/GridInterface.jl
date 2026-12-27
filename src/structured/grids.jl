@@ -1,11 +1,11 @@
 # ===========================================================================
 # ConservativeRegridding's three curvilinear grids on the face hooks: a corner
 # matrix, a pair of axis vectors, a polygon matrix. Each is one face whose
-# positions are column-major, `i + (j - 1) * ni`.
+# cell indices are column-major, `i + (j - 1) * ni`.
 # ===========================================================================
 
 @inline _n1(g) = facesize(g, 1)[1]
-@inline _colmajor_position(g, i, j) = i + (j - 1) * _n1(g)
+@inline _colmajor_index(g, i, j) = i + (j - 1) * _n1(g)
 @inline _colmajor_cell(g, k) = (n = _n1(g); (1, (k - 1) % n + 1, (k - 1) ÷ n + 1))
 
 # The seams of one lattice face, declared at construction or detected there:
@@ -30,8 +30,8 @@ end
 _seamflag(given, detect) = given === nothing ? detect() : NTuple{2,Bool}(given)
 function _polefan(g, collapsed, b)
     ni, nj = facesize(g, 1)
-    collapsed[1] && b == 1 && return Int[faceposition(g, 1, i, 1) for i in ni:-1:1]
-    collapsed[2] && b == nj + 1 && return Int[faceposition(g, 1, i, nj) for i in 1:ni]
+    collapsed[1] && b == 1 && return Int[faceindex(g, 1, i, 1) for i in ni:-1:1]
+    collapsed[2] && b == nj + 1 && return Int[faceindex(g, 1, i, nj) for i in 1:ni]
     return nothing
 end
 function _facefan(g, periodic, collapsed, f, a, b)
@@ -83,7 +83,7 @@ function _collapsed(points)
 end
 GOC.best_manifold(g::CellBasedGrid) = g.manifold
 nfaces(::CellBasedGrid) = 1
-@inline faceposition(g::CellBasedGrid, f, i, j) = _colmajor_position(g, i, j)
+@inline faceindex(g::CellBasedGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::CellBasedGrid, k) = _colmajor_cell(g, k)
 facesize(g::CellBasedGrid, f) = (size(g.points, 1) - 1, size(g.points, 2) - 1)
 Base.@propagate_inbounds facevertex(g::CellBasedGrid, f, a, b) = g.points[a, b]
@@ -126,7 +126,7 @@ RegularGrid(manifold::Manifold, x, y; periodic=nothing, collapsed=nothing) =
 _spansperiod(x, period) = period !== nothing && abs((last(x) - first(x)) - period) <= 1e-9 * period
 GOC.best_manifold(g::RegularGrid) = g.manifold
 nfaces(::RegularGrid) = 1
-@inline faceposition(g::RegularGrid, f, i, j) = _colmajor_position(g, i, j)
+@inline faceindex(g::RegularGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::RegularGrid, k) = _colmajor_cell(g, k)
 facesize(g::RegularGrid, f) = (length(g.x) - 1, length(g.y) - 1)
 Base.@propagate_inbounds facevertex(g::RegularGrid, f, a, b) = _vertex(g.manifold, g.x[a], g.y[b])
@@ -156,8 +156,8 @@ _cellextent(m::Planar, g::RegularGrid, f, i, j) = _blockextent(m, g, f, i:i, j:j
     ExplicitPolygonGrid(manifold, polygons)
 
 One face of stored polygons (`Planar()` by default). The lattice gives it
-positions, tiles and the quadtree; its cells are the polygons as given
-(`GeneralCells`: [`cell_geometry`](@ref GridInterface.cell_geometry), no
+cell indices, tiles and the quadtree; its cells are the polygons as given
+(`GeneralCells`: [`cell_geometry`](@ref GridInterface.Geometry.cell_geometry), no
 lattice ring, no `facevertex`), with geometric fallbacks for everything else.
 """
 struct ExplicitPolygonGrid{M<:Manifold,P<:AbstractMatrix} <: AbstractLatticeGrid
@@ -167,7 +167,7 @@ end
 ExplicitPolygonGrid(polygons::AbstractMatrix) = ExplicitPolygonGrid(Planar(), polygons)
 GOC.best_manifold(g::ExplicitPolygonGrid) = g.manifold
 nfaces(::ExplicitPolygonGrid) = 1
-@inline faceposition(g::ExplicitPolygonGrid, f, i, j) = _colmajor_position(g, i, j)
+@inline faceindex(g::ExplicitPolygonGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::ExplicitPolygonGrid, k) = _colmajor_cell(g, k)
 facesize(g::ExplicitPolygonGrid, f) = size(g.polygons)
 

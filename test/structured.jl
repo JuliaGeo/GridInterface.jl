@@ -20,7 +20,7 @@ end
 Structured.nfaces(g::CountingExtents) = Structured.nfaces(g.grid)
 Structured.facesize(g::CountingExtents, f) = Structured.facesize(g.grid, f)
 Structured.facevertex(g::CountingExtents, f, a, b) = Structured.facevertex(g.grid, f, a, b)
-Structured.faceposition(g::CountingExtents, f, i, j) = Structured.faceposition(g.grid, f, i, j)
+Structured.faceindex(g::CountingExtents, f, i, j) = Structured.faceindex(g.grid, f, i, j)
 Structured.facecell(g::CountingExtents, k) = Structured.facecell(g.grid, k)
 GOC.best_manifold(g::CountingExtents) = GOC.best_manifold(g.grid)
 function Structured.blockextent(g::CountingExtents, f, ir::UnitRange{Int}, jr::UnitRange{Int})
@@ -117,13 +117,13 @@ end
     # tiles: a lazy partition, O(1) extents, subtree and tree
     ch = chunks(rg, (8, 4))
     @test ch isa Structured.TileChunks && length(ch) == 9 && length(chunks(rg)) == 1 && length(chunks(cube)) == 6
-    @test sort!(reduce(vcat, [collect(parentpositions(c)) for c in ch])) == 1:200
-    @test all(k -> all(p -> chunkat(ch, p) == k, parentpositions(ch[k])), 1:9)
+    @test sort!(reduce(vcat, [collect(parentindices(c)) for c in ch])) == 1:200
+    @test all(k -> all(p -> chunkat(ch, p) == k, parentindices(ch[k])), 1:9)
     @test chunkat(ch, 200) == 9 && chunkat(rg, 200) == 1 && chunkat(chunks(cube), 54) == 6
     c5 = ch[5]
-    @test c5 isa Subset && parentpositions(c5) isa Structured.TileIndices && issorted(parentpositions(c5))
-    @test grid_extent(c5) == reduce(Extents.union, (cell_extent(rg, p) for p in parentpositions(c5)))
-    @test sort!(walk(subtree(rg, c5))) == collect(parentpositions(c5)) == sort!(walk(subtree(rg, parentpositions(c5))))
+    @test c5 isa Subset && parentindices(c5) isa Structured.TileIndices && issorted(parentindices(c5))
+    @test grid_extent(c5) == reduce(Extents.union, (cell_extent(rg, p) for p in parentindices(c5)))
+    @test sort!(walk(subtree(rg, c5))) == collect(parentindices(c5)) == sort!(walk(subtree(rg, parentindices(c5))))
     @test sort!(walk(treeify(c5))) == 1:ncells(c5) && sort!(walk(treeify(c5; leaf_capacity=ForSweeps()))) == 1:ncells(c5)
     @test subtree_indices(treeify(c5)) == walk(treeify(c5)) && Structured.block_indices(treeify(c5)) == 1:ncells(c5)
     @test subtree_indices(subtree(rg, c5)) == walk(subtree(rg, c5))
@@ -132,21 +132,21 @@ end
     @test_noalloc treeify(c5)
     # the subtree keyword reaches the tile's cursor and the masked quadtree alike
     @test subtree(rg, c5; leaf_capacity=ForSweeps()).leafsize == (4, 4) && subtree(rg, c5; leaf_capacity=9).leafsize == (3, 3)
-    @test subtree(rg, collect(parentpositions(c5)); leaf_capacity=ForSweeps()).node.leafsize == (4, 4)
+    @test subtree(rg, collect(parentindices(c5)); leaf_capacity=ForSweeps()).node.leafsize == (4, 4)
     # quadtree spans are lattice blocks, exact against a range: a node holds a
-    # single position iff its block says it may
+    # single index iff its block says it may
     for n in allnodes(t)
-        sp = position_span(n)
+        sp = index_span(n)
         ps = walk(n)
         @test sp isa LatticeBlock && all(p -> p in span_range(sp), ps)
         @test all(p -> span_mayhold(sp, p:p) == (p in ps), span_range(sp))
     end
-    @test all(n -> span_range(position_span(n)) == first(walk(n)):last(walk(n)), allnodes(treeify(cube)))
+    @test all(n -> span_range(index_span(n)) == first(walk(n)):last(walk(n)), allnodes(treeify(cube)))
     cc = chunks(cb)[1]
     @test grid_extent(cc) isa SphericalCap && all(i -> all(p -> GO.UnitSpherical.spherical_distance(grid_extent(cc).point, p) <= grid_extent(cc).radius,
         cell_boundary(cc, i)), 1:ncells(cc))
-    @test 17 in parentpositions(c5) || !(17 in parentpositions(c5))    # membership is defined
-    @test all(p -> (p in parentpositions(c5)) == (p in collect(parentpositions(c5))), 1:200)
+    @test 17 in parentindices(c5) || !(17 in parentindices(c5))    # membership is defined
+    @test all(p -> (p in parentindices(c5)) == (p in collect(parentindices(c5))), 1:200)
 
     # neighbours: aligned, counter-clockwise, across periodic seams and poles
     @test neighbors(rg, 22; connectivity=Edge()) == [2, 23, 42, 21] && neighbors(rg, 22) == [2, 3, 23, 43, 42, 41, 21, 1]
@@ -263,7 +263,7 @@ end
     D = dual(cube)
     @test sum(v -> cell_area(D, v), 1:ncells(D)) ≈ 4π rtol = 1e-8
 
-    # ExplicitPolygonGrid: positions, tiles and the tree from the lattice, cells from the polygons
+    # ExplicitPolygonGrid: cell indices, tiles and the tree from the lattice, cells from the polygons
     polys = [GI.Polygon([[(i + 0.2j, j), (i + 1 + 0.2j, j), (i + 1.2 + 0.2j, j + 1), (i + 0.2 + 0.2j, j + 1), (i + 0.2j, j)]])
              for i in 0:7, j in 0:5]
     ep = ExplicitPolygonGrid(polys)
@@ -285,6 +285,6 @@ end
     @test cell_extent(g, 5) == cell_extent(base, 5) && g.calls[] == 2
     @test walk(t) == walk(Structured.TopDownQuadtreeCursor(base, 1; leafsize=(2, 2)))
     @test g.calls[] == 2 + ncells(base)                    # every leaf cell's extent came through the seam
-    @test blockextent(base, 1, 3:3, 2:2) == cell_extent(base, faceposition(base, 1, 3, 2))
+    @test blockextent(base, 1, 3:3, 2:2) == cell_extent(base, faceindex(base, 1, 3, 2))
     @test blockextent(base, 1, 1:8, 1:4) == STI.node_extent(treeify(base))
 end

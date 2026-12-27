@@ -4,7 +4,9 @@ using Documenter
 DocMeta.setdocmeta!(GridInterface, :DocTestSetup, :(using GridInterface); recursive=true)
 
 makedocs(;
-    modules=[GridInterface, GridInterface.Structured],
+    modules=[GridInterface, GridInterface.Indices, GridInterface.Geometry, GridInterface.Trees,
+        GridInterface.Location, GridInterface.Neighbors, GridInterface.Vertices, GridInterface.Subsets,
+        GridInterface.Structured],
     authors="GridInterface contributors, Rafael Schouten, Anshul Singhvi, Gael Forget, Milan Klower, Simone Silvestri",
     sitename="GridInterface.jl",
     format=Documenter.HTML(;
@@ -15,16 +17,17 @@ makedocs(;
     ),
     pages=[
         "Home" => "index.md",
+        "Defining a grid" => "defining.md",
         "Trees and restriction" => "trees.md",
         "API" => [
             "api.md",
-            "Identity" => "api/identity.md",
+            "Indices" => "api/identity.md",
             "Geometry" => "api/geometry.md",
             "Trees" => "api/trees.md",
-            "Subsets, chunks and wrappers" => "api/subsets.md",
-            "Neighbours" => "api/neighbors.md",
-            "Vertices and the dual" => "api/dual.md",
-            "Hierarchical systems" => "api/hierarchy.md",
+            "Location" => "api/location.md",
+            "Neighbors" => "api/neighbors.md",
+            "Vertices" => "api/dual.md",
+            "Subsets" => "api/subsets.md",
         ],
         "Structured grids" => "structured.md",
     ],

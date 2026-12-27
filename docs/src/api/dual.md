@@ -2,7 +2,11 @@
 CurrentModule = GridInterface
 ```
 
-# Vertices and the dual
+# Vertices
+
+```@docs
+Vertices
+```
 
 A vertex is a point where three or more cells meet, or a corner on the outer boundary of a regional grid. Identity has two layers: typed keys ([`VertexKey`](@ref), named locally by a grid with analytic vertices) and the dense numbering `1:nvertices(grid)`, the provider's own or derived.
 
@@ -26,8 +30,9 @@ vertexat
 DualGrid
 dual
 dual_ring_cells
-VertexTable
+GridAndVertices
+Vertices.VertexTable
 vertex_table
 vertex_numbering
-_vertex_precomputation
+Vertices._vertex_precomputation
 ```

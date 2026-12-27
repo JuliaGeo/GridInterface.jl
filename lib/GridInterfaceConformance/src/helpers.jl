@@ -12,14 +12,14 @@ const DEFAULT_SEED = 20260813
 _default_rng(seed::Integer=DEFAULT_SEED) = Random.MersenneTwister(seed)
 
 """
-    sample_positions(rng, n, k) -> Vector{Int}
+    sample_indices(rng, n, k) -> Vector{Int}
 
-Up to `k` distinct positions of `1:n`, sorted, always holding `1` and `n` (the
+Up to `k` distinct indices in `1:n`, sorted, always holding `1` and `n` (the
 first and last cells are where edge and pole arithmetic breaks); every
-position when `n <= k`. Drawn with replacement and deduplicated, so a level
+index when `n <= k`. Drawn with replacement and deduplicated, so a
 grid with more cells than fit in memory never allocates a permutation.
 """
-function sample_positions(rng::Random.AbstractRNG, n::Integer, k::Integer)
+function sample_indices(rng::Random.AbstractRNG, n::Integer, k::Integer)
     n <= 0 && return Int[]
     n <= k && return collect(1:Int(n))
     k <= 2 && return [1, Int(n)]
@@ -179,16 +179,17 @@ end
 """
     has_nonfallback_method(f, args...) -> Bool
 
-Whether dispatch for `f(args...)` reaches a method written for the grid or
-system among `args` rather than an interface-wide generic. "A fallback
+Whether dispatch for `f(args...)` reaches a method written for the grid (or
+other subject, [`issubject`](@ref)) among `args` rather than an
+interface-wide generic. "A fallback
 answering in place of a declared analytic trait" is a conformance failure, and
 this is how the suite tells the two apart.
 
 # Method selection
 
-The subjects are the arguments that claim the contract (`isgrid` or
-`issystem`). The matched method counts as specialized when its parameter at a
-subject's position is **strictly narrower** than the interface-wide subject
+The subjects are the arguments that claim a contract ([`issubject`](@ref):
+`isgrid` by default). The matched method counts as specialized when its parameter at a
+subject's argument index is **strictly narrower** than the interface-wide subject
 type: GridInterface's generics take the grid as `Any`, so anything a provider
 wrote (its own type, a family supertype such as `AbstractStructuredGrid` or
 DGG's `AbstractGrid`) is narrower. Module ownership is irrelevant: a module may
@@ -212,22 +213,32 @@ function has_nonfallback_method(f, args...)
         (err isa ArgumentError || err isa MethodError) || rethrow()
         return false
     end
-    positions = _subject_positions(args)
-    isempty(positions) && return false
-    has_specific_subject(m, positions) && return true
-    for k in positions
+    argindices = _subject_indices(args)
+    isempty(argindices) && return false
+    has_specific_subject(m, argindices) && return true
+    for k in argindices
         a = args[k]
         a isa GrI.AbstractWrappedGrid && return has_nonfallback_method(f, Base.setindex(args, parent(a), k)...)
     end
     return false
 end
 
-_subject_positions(args) = [k for k in eachindex(args) if GrI.isgrid(args[k]) || GrI.issystem(args[k])]
+"""
+    issubject(x) -> Bool
+
+Whether `x` is a subject of [`has_nonfallback_method`](@ref): an argument
+whose provider writes methods for it. `GridInterface.isgrid(x)` by default; a
+package with a contract of its own on top of the grid contract adds a method
+for its own types, so its verbs are judged the same way.
+"""
+issubject(x) = GrI.isgrid(x)
+
+_subject_indices(args) = [k for k in eachindex(args) if issubject(args[k])]
 
 """
-    has_specific_subject(m::Method, positions) -> Bool
+    has_specific_subject(m::Method, argindices) -> Bool
 
-Whether `m` takes, at one of the argument `positions` (1-based, after the
+Whether `m` takes, at one of the argument indices `argindices` (1-based, after the
 function), a type **strictly narrower** than the interface-wide subject types
 (`Any`, and `AbstractWrappedGrid` for the forwards): the specificity test behind
 [`has_nonfallback_method`](@ref).
@@ -243,13 +254,13 @@ purpose: a method written `f(g::G) where {G}` has a parameter that is *equal*
 to `Any` without being `===` to it, and that method is the interface-wide
 generic, not an implementation.
 """
-function has_specific_subject(m::Method, positions)
+function has_specific_subject(m::Method, argindices)
     sig = m.sig
     body = Base.unwrap_unionall(sig)
     body isa DataType || return false
     params = body.parameters
     # Parameter 1 is `typeof(f)`; subject k is parameter k + 1.
-    for k in positions
+    for k in argindices
         k + 1 <= length(params) || continue
         T = Base.rewrap_unionall(params[k+1], sig)
         T isa Type || continue
@@ -280,11 +291,11 @@ function fallback_verbs(grid)
     end
     # analytic vertices: the generic dense verbs derive from the provider's keys
     GrI.vertices_are_analytic(grid) && filter!(f -> !(f in (:nvertices, :cell_vertices, :vertex_cells)), out)
-    # On a grid whose ids are its positions the generic identity is the intended
-    # answer, not a fallback: list cellindex/localindex only for typed ids.
-    c1 = cellindex(grid, 1)
+    # On a grid whose ids are its indices the generic identity is the intended
+    # answer, not a fallback: list cell_id/localindex only for typed ids.
+    c1 = cell_id(grid, 1)
     if !(c1 isa Integer)
-        has_nonfallback_method(GrI.cellindex, grid, 1) || push!(out, :cellindex)
+        has_nonfallback_method(GrI.cell_id, grid, 1) || push!(out, :cell_id)
         has_nonfallback_method(GrI.localindex, grid, c1) || push!(out, :localindex)
     end
     # keyword-argument functions: check the underlying positional method
@@ -293,10 +304,10 @@ function fallback_verbs(grid)
 end
 
 # A hand-written pass-through (not an AbstractWrappedGrid) over a grid with the
-# same positions: `parent` is a grid of the same size. Subsets, duals and
-# multi-level sets remap positions and are not wrappers.
+# same cell indices: `parent` is a grid of the same size. Subsets and duals
+# remap indices and are not wrappers.
 function handwritten_wrapper_parent(grid)
-    (grid isa GrI.AbstractWrappedGrid || grid isa GrI.Subset || grid isa GrI.DualGrid || grid isa GrI.MultiLevelSet) && return nothing
+    (grid isa GrI.AbstractWrappedGrid || grid isa GrI.Subset || grid isa GrI.DualGrid) && return nothing
     hasmethod(Base.parent, Tuple{typeof(grid)}) || return nothing
     p = parent(grid)
     return GrI.isgrid(p) && ncells(p) == ncells(grid) ? p : nothing

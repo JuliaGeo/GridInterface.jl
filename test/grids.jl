@@ -1,6 +1,10 @@
 # Tiny hand-written grids used by the unit tests and the conformance runs.
 import GridInterface as GrI
 using GridInterface
+using GridInterface.Indices, GridInterface.Geometry, GridInterface.Trees, GridInterface.Location,
+    GridInterface.Neighbors, GridInterface.Vertices, GridInterface.Subsets
+using GridInterface: SmallVector, AbstractWrappedGrid, split_weight, subtree_indices
+using GridInterface: parentindices   # Base exports a parentindices too: name ours explicitly
 import GeometryOps as GO
 import GeometryOpsCore as GOC
 using GeometryOps.UnitSpherical: UnitSphericalPoint, SphericalCap
@@ -53,7 +57,7 @@ GrI.cell_geometry(b::PolygonBag, i::Integer) = b.geoms[i]
 # ---------------------------------------------------------------------------
 # 3. A tiny spherical grid: gnomonic cube sphere, n × n cells per face, as a
 #    six-face member of the structured family (the five face hooks only).
-#    Edges are great-circle arcs, so the cells are convex. Positions are
+#    Edges are great-circle arcs, so the cells are convex. Cell indices are
 #    face-major, column-major within a face.
 # ---------------------------------------------------------------------------
 using GridInterface.Structured
@@ -74,7 +78,7 @@ end
 Structured.nfaces(::TinyCubeSphere) = 6
 Structured.facesize(g::TinyCubeSphere, f) = (g.n, g.n)
 Structured.facevertex(g::TinyCubeSphere, f, a, b) = _cubept(f, -1 + 2(a - 1) / g.n, -1 + 2(b - 1) / g.n)
-Structured.faceposition(g::TinyCubeSphere, f, i, j) = (f - 1) * g.n^2 + (j - 1) * g.n + i
+Structured.faceindex(g::TinyCubeSphere, f, i, j) = (f - 1) * g.n^2 + (j - 1) * g.n + i
 function Structured.facecell(g::TinyCubeSphere, k)
     n = g.n
     f = (k - 1) ÷ n^2 + 1
@@ -99,7 +103,7 @@ const _CUBE_SEAMS = let
             error("cube edge ($f, $s) has no partner")
         end, 4), 6)
 end
-# position p along a side, counted from the side's start, and back
+# index p along a side, counted from the side's start, and back
 _cube_sidepos(n, i, j, s) = s == 1 ? i : s == 2 ? j : s == 3 ? n + 1 - i : n + 1 - j
 _cube_sidecell(n, s, p) = s == 1 ? (p, 1) : s == 2 ? (n, p) : s == 3 ? (n + 1 - p, n) : (1, n + 1 - p)
 function Structured.facecross(g::TinyCubeSphere, f, i, j, s)
@@ -111,129 +115,29 @@ function Structured.facecross(g::TinyCubeSphere, f, i, j, s)
 end
 
 # ---------------------------------------------------------------------------
-# 4. A planar hierarchical system: the quadtree of the unit square. Level l has
-#    4^l cells in Morton order; position = code + 1. Sorted subtrees,
-#    congruent refinement, analytic location and neighbours.
+# 4. Typed ids: TinyPlanar's lattice naming its cells `PlanarCell(column, row)`
+#    (0-based) instead of by index. Ordered as the indices are.
 # ---------------------------------------------------------------------------
-struct QuadCell <: GrI.AbstractCellIndex
-    level::Int32
-    code::Int64
+struct PlanarCell <: GrI.AbstractCellID
+    ix::Int32
+    iy::Int32
 end
-Base.isless(a::QuadCell, b::QuadCell) = isless((a.level, a.code), (b.level, b.code))
-GrI.level(c::QuadCell) = Int(c.level)
-
-struct QuadSystem <: GrI.AbstractHierarchicalGridSystem
-    maxlevel::Int
+Base.isless(a::PlanarCell, b::PlanarCell) = isless((a.iy, a.ix), (b.iy, b.ix))
+struct IdPlanar <: GrI.AbstractGrid
+    nx::Int
+    ny::Int
 end
-struct QuadLevelGrid <: GrI.AbstractGrid
-    sys::QuadSystem
-    level::Int
-end
-
-GrI.levels(s::QuadSystem) = 0:s.maxlevel
-GrI.rootcells(::QuadSystem) = (QuadCell(0, 0),)
-Base.parent(::QuadSystem, c::QuadCell) =
-    c.level == 0 ? throw(ArgumentError("root has no parent")) : QuadCell(c.level - 1, c.code >> 2)
-function GrI.children(s::QuadSystem, c::QuadCell)
-    c.level < s.maxlevel || throw(ArgumentError("no children below maxlevel"))
-    b = c.code << 2
-    return (QuadCell(c.level + 1, b), QuadCell(c.level + 1, b + 1), QuadCell(c.level + 1, b + 2), QuadCell(c.level + 1, b + 3))
-end
-function GrI.levelgrid(s::QuadSystem, l::Integer)
-    0 <= l <= s.maxlevel || throw(ArgumentError("level $l outside 0:$(s.maxlevel)"))
-    return QuadLevelGrid(s, Int(l))
-end
-GrI.has_sorted_subtrees(::QuadSystem) = true
-GrI.has_congruent_refinement(::QuadSystem) = true
-function GrI.descendant_range(::QuadSystem, c::QuadCell, l::Integer)
-    d = 2 * (l - c.level)
-    d >= 0 || throw(ArgumentError("level $l above the cell"))
-    return Int(c.code << d) + 1:Int((c.code + 1) << d)
-end
-GrI.node_extent(::QuadSystem, c::QuadCell) = _quadbox(c)
-
-# Morton code <-> (ix, iy)
-function _demorton(code::Int64)
-    ix = 0; iy = 0
-    for b in 0:30
-        ix |= ((code >> (2b)) & 1) << b
-        iy |= ((code >> (2b + 1)) & 1) << b
-    end
-    return ix, iy
-end
-function _morton(ix::Int, iy::Int)
-    code = Int64(0)
-    for b in 0:30
-        code |= Int64((ix >> b) & 1) << (2b)
-        code |= Int64((iy >> b) & 1) << (2b + 1)
-    end
-    return code
-end
-function _quadbox(c::QuadCell)
-    ix, iy = _demorton(c.code); h = 1.0 / (1 << c.level)
-    return Extents.Extent(X=(ix * h, (ix + 1) * h), Y=(iy * h, (iy + 1) * h))
-end
-
-GrI.system(g::QuadLevelGrid) = g.sys
-GrI.level(g::QuadLevelGrid) = g.level
-GrI.ncells(g::QuadLevelGrid) = 1 << (2 * g.level)
-GOC.best_manifold(::QuadLevelGrid) = GOC.Planar()
-GrI.cellshape(::QuadLevelGrid) = GrI.ConvexCells()
-function GrI.cellindex(g::QuadLevelGrid, i::Integer)
+GrI.ncells(g::IdPlanar) = g.nx * g.ny
+GOC.best_manifold(::IdPlanar) = GOC.Planar()
+GrI.cellshape(::IdPlanar) = GrI.ConvexCells()
+GrI.cell_boundary(g::IdPlanar, i::Integer) = GrI.cell_boundary(TinyPlanar(g.nx, g.ny), i)
+function GrI.cell_id(g::IdPlanar, i::Integer)
     1 <= i <= GrI.ncells(g) || throw(BoundsError(g, i))
-    return QuadCell(g.level, i - 1)
+    return PlanarCell((i - 1) % g.nx, (i - 1) ÷ g.nx)
 end
-GrI.localindex(g::QuadLevelGrid, c::QuadCell) =
-    (c.level == g.level && 0 <= c.code < GrI.ncells(g)) ? Int(c.code) + 1 : nothing
-function GrI.cell_boundary(g::QuadLevelGrid, i::Integer)
-    e = GrI.cell_extent(g, i)
-    return SRing(((e.X[1], e.Y[1]), (e.X[2], e.Y[1]), (e.X[2], e.Y[2]), (e.X[1], e.Y[2])))
-end
-GrI.cell_extent(g::QuadLevelGrid, i::Integer) = _quadbox(GrI.cellindex(g, i))
-GrI.cell_centroid(g::QuadLevelGrid, i::Integer) = (e = GrI.cell_extent(g, i); ((e.X[1] + e.X[2]) / 2, (e.Y[1] + e.Y[2]) / 2))
-GrI.cell_area(g::QuadLevelGrid, i::Integer) = 1.0 / GrI.ncells(g)
-GrI.location_is_analytic(::QuadLevelGrid) = true
-function GrI.cellat(g::QuadLevelGrid, p)
-    x, y = Float64(GI.x(p)), Float64(GI.y(p))
-    (0 <= x <= 1 && 0 <= y <= 1) || return nothing
-    k = 1 << g.level
-    ix = min(floor(Int, x * k), k - 1); iy = min(floor(Int, y * k), k - 1)
-    return Int(_morton(ix, iy)) + 1
-end
-GrI.neighbors_are_analytic(::QuadLevelGrid) = true
-GrI.maxneighbors(::QuadLevelGrid, ::GrI.Vertex) = 8
-GrI.maxneighbors(::QuadLevelGrid, ::GrI.Edge) = 4
-GrI.winding(::QuadLevelGrid, ::GrI.Connectivity) = GrI.CounterClockwise()
-# counter-clockwise from the neighbour across edge 1 (the bottom edge), aligned with the corners
-const _VOFF = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
-const _EOFF = ((0, -1), (1, 0), (0, 1), (-1, 0))
-function GrI.neighbors(g::QuadLevelGrid, i::Integer; connectivity::GrI.Connectivity=GrI.Vertex())
-    ix, iy = _demorton(Int64(i - 1)); k = 1 << g.level
-    offs = connectivity isa GrI.Edge ? _EOFF : _VOFF
-    out = Int[]
-    for (dx, dy) in offs
-        jx, jy = ix + dx, iy + dy
-        (0 <= jx < k && 0 <= jy < k) && push!(out, Int(_morton(jx, jy)) + 1)
-    end
-    return out
-end
-GrI.chunks(g::QuadLevelGrid) = g.level >= 1 ? GrI.hierarchy_chunks(g, 1) : nothing
-
-# The quadtree seen from level 2: 16 roots behind a fanout-4 root index, so the
-# generic cursor has group nodes between its synthetic root and the roots.
-struct RootedQuad{RI} <: GrI.AbstractHierarchicalGridSystem
-    q::QuadSystem
-    ri::RI
-end
-RootedQuad(q::QuadSystem; fanout=4) = RootedQuad(q, GrI.RootIndex(RootedQuad(q, nothing); fanout))
-GrI.root_index(s::RootedQuad) = s.ri
-GrI.levels(s::RootedQuad) = 2:s.q.maxlevel
-GrI.rootcells(::RootedQuad) = Tuple(QuadCell(2, k) for k in 0:15)
-GrI.children(s::RootedQuad, c::QuadCell) = GrI.children(s.q, c)
-GrI.levelgrid(s::RootedQuad, l::Integer) = GrI.levelgrid(s.q, l)
-GrI.has_sorted_subtrees(::RootedQuad) = true
-GrI.descendant_range(s::RootedQuad, c::QuadCell, l::Integer) = GrI.descendant_range(s.q, c, l)
-GrI.node_extent(::RootedQuad, c::QuadCell) = _quadbox(c)
+GrI.localindex(g::IdPlanar, c::PlanarCell) =
+    (0 <= c.ix < g.nx && 0 <= c.iy < g.ny) ? Int(c.iy) * g.nx + Int(c.ix) + 1 : nothing
+GrI.cell_area(g::IdPlanar, i::Integer) = (1 <= i <= GrI.ncells(g) || throw(BoundsError(g, i)); 1.0)
 
 # ---------------------------------------------------------------------------
 # 5. The four-method spherical grid: lon/lat cells with great-circle edges.

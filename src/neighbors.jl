@@ -76,15 +76,26 @@ end
 """
     winding(grid, connectivity = Vertex()) -> Winding
 
-The order [`neighbors`](@ref) returns. Default: `CounterClockwise()` for a
-tessellating single-ring grid answered by the geometric fallback (which sorts
-by azimuth, starting at the edge from corner 1 to corner 2), `Unordered()`
-otherwise.
+The order [`neighbors`](@ref) returns. A grid does not have to define it; the
+default is whatever is true of the `neighbors` method the grid ends up with:
+
+- `Unordered()` for a grid that defines its own `neighbors`, since nothing is
+  known about its order. This is always safe: consumers only rely on an order
+  that is declared. Declare `CounterClockwise()` (or another [`Winding`](@ref))
+  to promise more.
+- `CounterClockwise()` for a tessellating single-ring grid that leaves
+  `neighbors` to the geometric fallback, which sorts by azimuth, starting at
+  the edge from corner 1 to corner 2.
+- `Unordered()` for any other grid on the fallback (general cells, or an
+  overlapping grid, where touching cells have no ring order).
+
+Define the two-argument method, `winding(grid, ::Connectivity)`; the
+one-argument form calls it with `Vertex()`.
 
 On conforming single-ring grids, `CounterClockwise` Edge winding promises
 increasing boundary-edge indices, where edge `k` runs from
 `cell_corners(grid, i)[k]` to the next corner (wrapping at the end). Edges
-without a neighbour, including neighbours clipped out of a [`Subset`](@ref),
+without a neighbour, including neighbours clipped out of a [`Subset`](@ref GridInterface.Subsets.Subset),
 are omitted. When every edge has a neighbour, neighbour `k` lies across edge
 `k`. The compact vector has no placeholders for missing edges.
 """
@@ -107,7 +118,7 @@ end
     neighbors(grid, i, k::Integer; connectivity = Vertex())        # the disc
     neighbors(grid, i, sel::Index; connectivity = Vertex())        # in an index space
 
-Positions of the cells sharing an edge (`Edge()`) or at least a vertex
+Indices of the cells sharing an edge (`Edge()`) or at least a vertex
 (`Vertex()`) with cell `i`, excluding `i`. The disc form returns every cell
 within `k` steps, rings `1:k` concatenated, nearest first. Analytic grids
 override them; any other polygonal grid gets the geometric fallback
@@ -115,10 +126,10 @@ override them; any other polygonal grid gets the geometric fallback
 CCW); on `GeneralCells` grids, cells **touching** cell `i` (sharing boundary
 or overlapping in area), `Unordered`, and `Edge`/`Vertex` coincide.
 
-On a [`Subset`](@ref) the plain and disc forms are **clipped** (local positions
+On a [`Subset`](@ref GridInterface.Subsets.Subset) the plain and disc forms are **clipped** (local indices
 of members only; distance measured in the parent); the [`Index`](@ref) forms are
 **unclipped** (every parent slot, `Index(Local())` with [`OUTSIDE`](@ref) for
-non-members, `Index(Global())` in complete-grid positions).
+non-members, `Index(Global())` as complete-grid indices).
 """
 neighbors(grid, i::Integer; connectivity::Connectivity=Vertex()) =
     _neighbors(cellshape(grid), grid, Int(i), connectivity)
@@ -153,34 +164,34 @@ neighbors(grid, i::Integer, ::Index{Local}; connectivity::Connectivity=Vertex())
 _local_nbrs(::GridRelation, grid, i, conn) = neighbors(grid, i; connectivity=conn)
 function _local_nbrs(::ParentGrid, grid, i, conn)
     P = parent(grid)
-    nb = neighbors(P, localindex(P, cellindex(grid, i))::Int; connectivity=conn)
-    return MappedVec(j -> something(localindex(grid, cellindex(P, j)), OUTSIDE), nb)
+    nb = neighbors(P, localindex(P, cell_id(grid, i))::Int; connectivity=conn)
+    return MappedVec(j -> something(localindex(grid, cell_id(P, j)), OUTSIDE), nb)
 end
 neighbors(grid, i::Integer, ::Index{Global}; connectivity::Connectivity=Vertex()) =
     _global_nbrs(gridrelation(grid), grid, Int(i), connectivity)
 _global_nbrs(::GridRelation, grid, i, conn) = neighbors(grid, i; connectivity=conn)
 function _global_nbrs(::ParentGrid, grid, i, conn)
     P = parent(grid)
-    nb = neighbors(P, localindex(P, cellindex(grid, i))::Int; connectivity=conn)
+    nb = neighbors(P, localindex(P, cell_id(grid, i))::Int; connectivity=conn)
     gridrelation(P) isa NoParent && return nb
     return MappedVec(j -> toindex(P, j, Index(Global())), nb)
 end
 neighbors(grid, i::Integer, ::Index{Type{T}}; connectivity::Connectivity=Vertex()) where {T} =
     _typed_nbrs(gridrelation(grid), grid, Int(i), T, connectivity)
 _typed_nbrs(::GridRelation, grid, i, T, conn) =
-    MappedVec(j -> cellindex(grid, j, T), neighbors(grid, i; connectivity=conn))
+    MappedVec(j -> cell_id(grid, j, T), neighbors(grid, i; connectivity=conn))
 function _typed_nbrs(::ParentGrid, grid, i, T, conn)
     P = parent(grid)
-    nb = neighbors(P, localindex(P, cellindex(grid, i))::Int; connectivity=conn)
-    return MappedVec(j -> cellindex(P, j, T), nb)
+    nb = neighbors(P, localindex(P, cell_id(grid, i))::Int; connectivity=conn)
+    return MappedVec(j -> cell_id(P, j, T), nb)
 end
 
 """
     ring(grid, i, k; connectivity = Vertex()) -> AbstractVector{Int}
 
-Positions at adjacency distance exactly `k` from `i` (`ring(grid, i, 0) == [i]`).
+Indices of the cells at adjacency distance exactly `k` from `i` (`ring(grid, i, 0) == [i]`).
 Generic method: the last ring of the disc, in discovery order (so ring 1 has the
-order of `neighbors`). On a [`Subset`](@ref), distance is measured in the
+order of `neighbors`). On a [`Subset`](@ref GridInterface.Subsets.Subset), distance is measured in the
 parent and only member cells are returned, just as for the disc form of
 [`neighbors`](@ref); paths may pass through non-members.
 """
@@ -193,55 +204,34 @@ function ring(grid, i::Integer, k::Integer; connectivity::Connectivity=Vertex())
     return d[inner+1:end]
 end
 
-# --- subsets: clipped forms (local positions) and unclipped Index forms ----------
-
-# parent's neighbours of member i, mapped to local positions (OUTSIDE for non-members)
-_local_slots(s::Subset, v) = MappedVec(j -> something(_local_of_parent(s, j), OUTSIDE), v)
-
-neighbors(s::Subset, i::Integer; connectivity::Connectivity=Vertex()) =
-    Unsentinel(_local_slots(s, neighbors(s.parent, _ppos(s, i); connectivity)))
-neighbors(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()) =
-    Unsentinel(_local_slots(s, neighbors(s.parent, _ppos(s, i), k; connectivity)))
-ring(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()) =
-    k == 0 ? Int[Int(i)] : collect(Int, Unsentinel(_local_slots(s, ring(s.parent, _ppos(s, i), k; connectivity))))
-neighbors(s::Subset, i::Integer, ::Index{Local}; connectivity::Connectivity=Vertex()) =
-    _local_slots(s, neighbors(s.parent, _ppos(s, i); connectivity))
-neighbors(s::Subset, i::Integer, sel::Index{Global}; connectivity::Connectivity=Vertex()) =
-    neighbors(s.parent, _ppos(s, i), sel; connectivity)
-neighbors(s::Subset, i::Integer, sel::Index{Type{T}}; connectivity::Connectivity=Vertex()) where {T} =
-    neighbors(s.parent, _ppos(s, i), sel; connectivity)
-maxneighbors(s::Subset, c::Connectivity) = maxneighbors(s.parent, c)
-maxring(s::Subset, k::Integer, c::Connectivity=Vertex()) = maxring(s.parent, k, c)
-winding(s::Subset, c::Connectivity) = winding(s.parent, c)
-
 # ---------------------------------------------------------------------------
-# Region verbs. The primitive is on the parent and a set of its positions, so
+# Region verbs. The primitive is on the parent and a set of its indices, so
 # the provider that owns the structure overrides it (DGG's O(border) subtree
-# engines for rooted chunks); the Subset forms route through it.
+# engines for rooted chunks); the Subset forms (subsets.jl) route through it.
 # ---------------------------------------------------------------------------
 
-@inline function _member(positions, p::Int)
-    positions isa AbstractUnitRange && return p in positions
-    k = searchsortedfirst(positions, p)
-    return k <= length(positions) && @inbounds(positions[k]) == p
+@inline function _member(indices, p::Int)
+    indices isa AbstractUnitRange && return p in indices
+    k = searchsortedfirst(indices, p)
+    return k <= length(indices) && @inbounds(indices[k]) == p
 end
 
 """
-    halo(parent, positions, k = 1; connectivity = Vertex()) -> Vector{Int}
+    halo(parent, indices, k = 1; connectivity = Vertex()) -> Vector{Int}
     halo(s::Subset, k = 1; connectivity = Vertex())
 
-Ascending **parent** positions of the cells outside the set `positions`
-(ascending parent positions) within `k` steps of a member. The
+Ascending **parent** indices of the cells outside the set `indices`
+(ascending parent indices) within `k` steps of a member. The
 three-argument form on the parent is the primitive a provider overrides; the
-subset form calls it with `parentpositions(s)`. A complete grid has no outside.
+subset form calls it with `parentindices(s)`. A complete grid has no outside.
 """
-function halo(P, positions::AbstractVector{<:Integer}, k::Integer=1; connectivity::Connectivity=Vertex())
+function halo(P, indices::AbstractVector{<:Integer}, k::Integer=1; connectivity::Connectivity=Vertex())
     out = Int[]
-    frontier = positions
+    frontier = indices
     for _ in 1:k
         new = Int[]
         for p in frontier, q in neighbors(P, p; connectivity)
-            _member(positions, q) || push!(new, q)
+            _member(indices, q) || push!(new, q)
         end
         unique!(sort!(new))
         new = _merge(:setdiff, new, out)
@@ -251,42 +241,55 @@ function halo(P, positions::AbstractVector{<:Integer}, k::Integer=1; connectivit
     end
     return out
 end
-halo(s::Subset, k::Integer=1; connectivity::Connectivity=Vertex()) = halo(s.parent, s.cells, k; connectivity)
 halo(grid, k::Integer=1; connectivity::Connectivity=Vertex()) = _halo(gridrelation(grid), grid, k, connectivity)
-_halo(::ParentGrid, grid, k, conn) = halo(parent(grid), parentpositions(grid), k; connectivity=conn)
+_halo(::ParentGrid, grid, k, conn) = halo(parent(grid), parentindices(grid), k; connectivity=conn)
 _halo(::GridRelation, grid, k, conn) = Int[]
 
 """
-    border(parent, positions; connectivity = Vertex()) -> Vector{Int}
+    border(parent, indices; connectivity = Vertex()) -> Vector{Int}
     border(s::Subset; connectivity = Vertex())
 
-Ascending **own** positions (indices into `positions`) of members with a
+Ascending **local** indices (slots `k` of `indices`) of members with a
 neighbour outside the set.
 """
-function border(P, positions::AbstractVector{<:Integer}; connectivity::Connectivity=Vertex())
+function border(P, indices::AbstractVector{<:Integer}; connectivity::Connectivity=Vertex())
     out = Int[]
-    for (k, p) in enumerate(positions)
-        any(q -> !_member(positions, q), neighbors(P, p; connectivity)) && push!(out, k)
+    for (k, p) in enumerate(indices)
+        any(q -> !_member(indices, q), neighbors(P, p; connectivity)) && push!(out, k)
     end
     return out
 end
-border(s::Subset; connectivity::Connectivity=Vertex()) = border(s.parent, s.cells; connectivity)
 border(grid; connectivity::Connectivity=Vertex()) = _border(gridrelation(grid), grid, connectivity)
-_border(::ParentGrid, grid, conn) = border(parent(grid), parentpositions(grid); connectivity=conn)
+_border(::ParentGrid, grid, conn) = border(parent(grid), parentindices(grid); connectivity=conn)
 _border(::GridRelation, grid, conn) = Int[]
 
 """
-    interior(parent, positions; connectivity = Vertex()) -> AbstractVector{Int}
+    interior(parent, indices; connectivity = Vertex()) -> AbstractVector{Int}
     interior(s::Subset; connectivity = Vertex())
 
-Ascending own positions of members whose every neighbour is a member: the
-complement of [`border`](@ref) in `1:length(positions)`, lazy (storage is the
+Ascending local indices of members whose every neighbour is a member: the
+complement of [`border`](@ref) in `1:length(indices)`, lazy (storage is the
 border's). A complete grid's interior is `1:ncells(grid)` (a range).
 """
-function interior(P, positions::AbstractVector{<:Integer}; connectivity::Connectivity=Vertex())
-    return Complement(length(positions), border(P, positions; connectivity))
+function interior(P, indices::AbstractVector{<:Integer}; connectivity::Connectivity=Vertex())
+    return Complement(length(indices), border(P, indices; connectivity))
 end
-interior(s::Subset; connectivity::Connectivity=Vertex()) = interior(s.parent, s.cells; connectivity)
 interior(grid; connectivity::Connectivity=Vertex()) = _interior(gridrelation(grid), grid, connectivity)
-_interior(::ParentGrid, grid, conn) = interior(parent(grid), parentpositions(grid); connectivity=conn)
+_interior(::ParentGrid, grid, conn) = interior(parent(grid), parentindices(grid); connectivity=conn)
 _interior(::GridRelation, grid, conn) = Base.OneTo(ncells(grid))
+
+# --- Wrapper forwards (forwarding.jl) ---------------------------------------
+# `Index`, `Local` and `Global` are the `:indices` family's (identity.jl).
+forward_wrapped!(@__MODULE__, :neighbors,
+    (:neighbors_are_analytic, ()), (:maxneighbors, ()), (:maxneighbors, (Connectivity,)),
+    (:maxneighbors, (Integer,)), (:maxneighbors, (Integer, Connectivity)),
+    (:maxring, (Integer,)), (:maxring, (Integer, Connectivity)),
+    (:winding, ()), (:winding, (Connectivity,)),
+    (:neighbors, (Integer,)), (:neighbors, (Integer, Integer)),
+    (:neighbors, (Integer, Index{Local})), (:neighbors, (Integer, Index{Global})),
+    (:neighbors, (Integer, Index{Type{T}} where {T})),
+    (:ring, (Integer, Integer)),
+    (:halo, ()), (:halo, (Integer,)), (:halo, (AbstractVector{<:Integer},)),
+    (:halo, (AbstractVector{<:Integer}, Integer)),
+    (:border, ()), (:border, (AbstractVector{<:Integer},)),
+    (:interior, ()), (:interior, (AbstractVector{<:Integer},)))

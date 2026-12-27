@@ -142,7 +142,7 @@ end
         g = bag(multi)
         @test GrI.cell_extent(g, 1) == Extents.Extent(X=(-9., 8.), Y=(-3., 7.))
         matches_legacy(g)
-        # Public geometry indexing must still reject invalid cell positions.
+        # Public geometry indexing must still reject invalid cell indices.
         @test_throws BoundsError GrI.cell_extent(g, 0)
         @test_throws BoundsError GrI.cell_extent(g, 2)
         matches_legacy(g, 0)
