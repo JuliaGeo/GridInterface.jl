@@ -38,7 +38,7 @@ _usp(a) = (n = _norm(a); UnitSphericalPoint(a[1] / n, a[2] / n, a[3] / n))
 _toward(::Planar, p, q, t) = (a = _xy(p); b = _xy(q); (a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])))
 _toward(::Spherical, p, q, t) = (a = _v(p); b = _v(q); _usp(((1 - t) * a[1] + t * b[1], (1 - t) * a[2] + t * b[2], (1 - t) * a[3] + t * b[3])))
 
-_point_extent(m, p) = GrI.fallback_point_extent(m, p)
+_point_extent(m, p) = GridInterface.fallback_point_extent(m, p)
 
 # Does extent `e` contain point `p`? (closed; caps by distance, boxes by bounds)
 function extent_contains_point(::Spherical, e::SphericalCap, p; slack=1e-9)
@@ -218,7 +218,8 @@ function has_nonfallback_method(f, args...)
     has_specific_subject(m, argindices) && return true
     for k in argindices
         a = args[k]
-        a isa GrI.AbstractWrappedGrid && return has_nonfallback_method(f, Base.setindex(args, parent(a), k)...)
+        a isa GridInterface.AbstractWrappedGrid &&
+            return has_nonfallback_method(f, Base.setindex(args, parent(a), k)...)
     end
     return false
 end
@@ -231,7 +232,7 @@ whose provider writes methods for it. `GridInterface.isgrid(x)` by default; a
 package with a contract of its own on top of the grid contract adds a method
 for its own types, so its verbs are judged the same way.
 """
-issubject(x) = GrI.isgrid(x)
+issubject(x) = GridInterface.isgrid(x)
 
 _subject_indices(args) = [k for k in eachindex(args) if issubject(args[k])]
 
@@ -268,7 +269,7 @@ function has_specific_subject(m::Method, argindices)
     end
     return false
 end
-_specific_subject(T) = !(Any <: T) && !(GrI.AbstractWrappedGrid <: T)
+_specific_subject(T) = !(Any <: T) && !(GridInterface.AbstractWrappedGrid <: T)
 
 """
     fallback_verbs(grid) -> Vector{Symbol}
@@ -283,23 +284,24 @@ function fallback_verbs(grid)
     # a grid whose centroid throws (a failed type contract) lists the point
     # verbs as fallbacks rather than aborting the report
     p = try cell_centroid(grid, 1) catch err; err isa InterruptException && rethrow(); nothing end
-    for (f, args) in ((GrI.cell_centroid, (1,)), (GrI.cell_area, (1,)), (GrI.cell_extent, (1,)),
-                      (GrI.cell_geometry, (1,)), (GrI.cellat, (p,)), (GrI.treeify, (3,)),
-                      (GrI.cell_contains, (1, p)), (GrI.nvertices, ()),
-                      (GrI.cell_vertices, (1,)), (GrI.vertex_cells, (1,)))
+    for (f, args) in ((GridInterface.cell_centroid, (1,)), (GridInterface.cell_area, (1,)),
+        (GridInterface.cell_extent, (1,)),
+                      (GridInterface.cell_geometry, (1,)), (GridInterface.cellat, (p,)), (GridInterface.treeify, (3,)),
+                      (GridInterface.cell_contains, (1, p)), (GridInterface.nvertices, ()),
+                      (GridInterface.cell_vertices, (1,)), (GridInterface.vertex_cells, (1,)))
         has_nonfallback_method(f, grid, args...) || push!(out, nameof(f))
     end
     # analytic vertices: the generic dense verbs derive from the provider's keys
-    GrI.vertices_are_analytic(grid) && filter!(f -> !(f in (:nvertices, :cell_vertices, :vertex_cells)), out)
+    GridInterface.has_analytic_vertices(grid) && filter!(f -> !(f in (:nvertices, :cell_vertices, :vertex_cells)), out)
     # On a grid whose ids are its indices the generic identity is the intended
     # answer, not a fallback: list cell_id/localindex only for typed ids.
     c1 = cell_id(grid, 1)
     if !(c1 isa Integer)
-        has_nonfallback_method(GrI.cell_id, grid, 1) || push!(out, :cell_id)
-        has_nonfallback_method(GrI.localindex, grid, c1) || push!(out, :localindex)
+        has_nonfallback_method(GridInterface.cell_id, grid, 1) || push!(out, :cell_id)
+        has_nonfallback_method(GridInterface.localindex, grid, c1) || push!(out, :localindex)
     end
     # keyword-argument functions: check the underlying positional method
-    has_nonfallback_method(GrI.neighbors, grid, 1) || push!(out, :neighbors)
+    has_nonfallback_method(GridInterface.neighbors, grid, 1) || push!(out, :neighbors)
     return out
 end
 
@@ -307,10 +309,11 @@ end
 # same cell indices: `parent` is a grid of the same size. Subsets and duals
 # remap indices and are not wrappers.
 function handwritten_wrapper_parent(grid)
-    (grid isa GrI.AbstractWrappedGrid || grid isa GrI.Subset || grid isa GrI.DualGrid) && return nothing
+    (grid isa GridInterface.AbstractWrappedGrid || grid isa GridInterface.Subset ||
+        grid isa GridInterface.DualGrid) && return nothing
     hasmethod(Base.parent, Tuple{typeof(grid)}) || return nothing
     p = parent(grid)
-    return GrI.isgrid(p) && ncells(p) == ncells(grid) ? p : nothing
+    return GridInterface.isgrid(p) && ncells(p) == ncells(grid) ? p : nothing
 end
 
 # geometric containing set of point p: all cells whose interior test accepts p
@@ -318,7 +321,7 @@ function containing_cells(grid, tree, m, p)
     q = _point_extent(m, p)
     out = Int[]
     STI.depth_first_search(e -> Extents.intersects(e, q), tree) do i
-        GrI.cell_contains(grid, i, p) && push!(out, i)
+        GridInterface.cell_contains(grid, i, p) && push!(out, i)
         nothing
     end
     return sort!(unique!(out))

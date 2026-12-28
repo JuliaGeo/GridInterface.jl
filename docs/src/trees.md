@@ -49,7 +49,7 @@ A bound, never the exact set: a loose bound costs visits, never correctness. Eve
 
 ## Node extent cost
 
-`SpatialTreeInterface.node_extent_is_expensive(::Type{Node})` declares, per node type, whether `node_extent` computes (a union of caps, a perimeter walk) or reads. A dual-tree engine reads it to decide which side's extents to hold. The structured cursors answer `true`, except the planar `RegularGrid` quadtree, which answers `false`; and `MaskedCursor` forwards to the node type it wraps. The cost of an extent is a property of the tree, so there is no grid-level trait for it ([`cell_geometry_is_expensive`](@ref) is the grid's trait for polygons).
+`SpatialTreeInterface.node_extent_is_expensive(::Type{Node})` declares, per node type, whether `node_extent` computes (a union of caps, a perimeter walk) or reads. A dual-tree engine reads it to decide which side's extents to hold. The structured cursors answer `true`, except the planar `RegularGrid` quadtree, which answers `false`; and `MaskedCursor` forwards to the node type it wraps. The cost of an extent is a property of the tree, so there is no grid-level trait for it ([`has_expensive_cell_geometry`](@ref) is the grid's trait for polygons).
 
 ## Leaf entries
 
@@ -57,4 +57,4 @@ A bound, never the exact set: a loose bound costs visits, never correctness. Eve
 
 ## Queries
 
-[`query`](@ref)`(grid, predicate)` descends `treeify(grid; leaf_capacity = ForQueries())` by extent and runs the exact predicate on each candidate ([`Intersects`](@ref), [`Within`](@ref), [`Contains`](@ref), [`CentroidIn`](@ref)). Nothing is cached: a caller who queries repeatedly wraps the grid once in `GridAndTree`.
+[`query`](@ref)`(grid, predicate)` descends `treeify(grid; leaf_capacity = ForQueries())` by extent and runs the exact predicate on each candidate (DE9IM.jl's `Intersects`, `Within`, `Contains` and the others [`QueryPredicate`](@ref) lists, or [`CentroidIn`](@ref)). Nothing is cached: a caller who queries repeatedly wraps the grid once in `GridAndTree`.

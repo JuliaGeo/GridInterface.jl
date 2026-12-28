@@ -86,18 +86,18 @@ precedence.
         end
         remaining -= count
     end
-    return GrI._throw_bounds(g, k)
+    return GridInterface._throw_bounds(g, k)
 end
 
 
 """
-    hasfaceaxes(grid, f) -> Bool
+    has_faceaxes(grid, f) -> Bool
 
 Whether the two coordinates of face `f` are separable (a raster, lon/lat):
 the face answers [`faceaxes`](@ref), [`facecoords`](@ref),
 [`faceperiod`](@ref) and point location is the axis floor. Default `false`.
 """
-hasfaceaxes(grid, f) = false
+has_faceaxes(grid, f) = false
 
 """
     faceaxes(grid, f) -> (xs, ys)
@@ -199,7 +199,7 @@ facefan(grid, f, a, b) = _fanwalk(grid, f, a, b)
     "$(typeof(g)) defines no `facevertex`: its cells are not a lattice of shared vertices"))
 
 @inline function _facecell(g, k::Integer)
-    1 <= k <= ncells(g) || GrI._throw_bounds(g, k)
+    1 <= k <= ncells(g) || GridInterface._throw_bounds(g, k)
     return facecell(g, Int(k))
 end
 
@@ -233,7 +233,7 @@ end
 @inline function Corners(c::NTuple{4,P}) where {P}
     s = (0, 0, 0, 0); n = 0
     for k in 1:4
-        GrI._near(c[k], c[mod1(k + 1, 4)]) && continue
+        GridInterface._near(c[k], c[mod1(k + 1, 4)]) && continue
         n += 1
         s = Base.setindex(s, k, n)
     end
@@ -248,7 +248,7 @@ end
 # the ring corner equal to p, or 0
 function _corner_of(r::Corners, p)
     for t in 1:r.n
-        GrI._near(r[t], p) && return t
+        GridInterface._near(r[t], p) && return t
     end
     return 0
 end
@@ -256,14 +256,14 @@ end
 @inline _corners(g, f, i, j) = Corners(_lattice_corners(g, f, i, j))
 @inline _corners(g, k::Integer) = ((f, i, j) = _facecell(g, k); _corners(g, f, i, j))
 
-GrI.cell_boundary(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
-GrI.cell_corners(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
+GridInterface.cell_boundary(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
+GridInterface.cell_corners(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
 
 # ---------------------------------------------------------------------------
 # Identity, shape, extents.
 # ---------------------------------------------------------------------------
 
-function GrI.ncells(g::AbstractLatticeGrid)
+function GridInterface.ncells(g::AbstractLatticeGrid)
     n = 0
     for f in 1:nfaces(g)
         ni, nj = facesize(g, f)
@@ -271,8 +271,8 @@ function GrI.ncells(g::AbstractLatticeGrid)
     end
     return n
 end
-GrI.cellshape(::AbstractStructuredGrid) = ConvexCells()
-GrI.cell_extent(g::AbstractStructuredGrid, k::Integer) =
+GridInterface.cellshape(::AbstractStructuredGrid) = ConvexCells()
+GridInterface.cell_extent(g::AbstractStructuredGrid, k::Integer) =
     ((f, i, j) = _facecell(g, k); blockextent(g, f, i:i, j:j))
 
 # Lazy walk of the border vertices of the point block [a0..a1] × [b0..b1] of
@@ -428,13 +428,13 @@ end
 # The tree family: the per-face quadtree (quadtree.jl) and tiles (tiles.jl).
 # ---------------------------------------------------------------------------
 
-GrI.leaf_capacity(::AbstractLatticeGrid, ::ForSweeps) = 16     # 4x4 leaves
-GrI.leaf_capacity(::AbstractLatticeGrid, ::ForQueries) = 4     # 2x2: CR's default
+GridInterface.leaf_capacity(::AbstractLatticeGrid, ::ForSweeps) = 16     # 4x4 leaves
+GridInterface.leaf_capacity(::AbstractLatticeGrid, ::ForQueries) = 4     # 2x2: CR's default
 
 # a cell count per leaf -> the quadtree's per-side leaf size
 _leafsize(n::Integer) = (s = max(1, isqrt(Int(n))); (s, s))
 
-GrI.treeify(g::AbstractLatticeGrid, n::Integer) = nfaces(g) == 1 ?
+GridInterface.treeify(g::AbstractLatticeGrid, n::Integer) = nfaces(g) == 1 ?
     TopDownQuadtreeCursor(g, 1; leafsize=_leafsize(n)) : FaceRootTree(g, _leafsize(n))
 
 # ---------------------------------------------------------------------------
@@ -531,10 +531,10 @@ end
 # and the neighbour across side t+1.
 # ---------------------------------------------------------------------------
 
-GrI.neighbors_are_analytic(::AbstractStructuredGrid) = true
-GrI.winding(::AbstractStructuredGrid, ::Connectivity) = CounterClockwise()
-GrI.maxneighbors(::AbstractStructuredGrid, ::Edge) = 4
-GrI.maxneighbors(::AbstractStructuredGrid, ::Vertex) = 8
+GridInterface.has_analytic_neighbors(::AbstractStructuredGrid) = true
+GridInterface.winding(::AbstractStructuredGrid, ::Connectivity) = CounterClockwise()
+GridInterface.maxneighbors(::AbstractStructuredGrid, ::Edge) = 4
+GridInterface.maxneighbors(::AbstractStructuredGrid, ::Vertex) = 8
 
 # x appended unless already present; SmallVector stays on the stack. A Vector
 # (a pole fan of thousands) is deduplicated once at the end instead, keeping
@@ -549,7 +549,7 @@ end
 @inline _finish(s::SmallVector) = s
 @inline _finish(v::Vector{Int}) = unique!(v)
 
-GrI.neighbors(g::AbstractStructuredGrid, k::Integer; connectivity::Connectivity=Vertex()) =
+GridInterface.neighbors(g::AbstractStructuredGrid, k::Integer; connectivity::Connectivity=Vertex()) =
     _structured_neighbors(g, Int(k), connectivity)
 # the derivation on its own, for a provider that post-processes it
 function _structured_neighbors(g, k::Int, connectivity::Connectivity)
@@ -599,9 +599,9 @@ end
 # lowest cell of its fan.
 # ---------------------------------------------------------------------------
 
-GrI.vertices_are_analytic(::AbstractStructuredGrid) = true
+GridInterface.has_analytic_vertices(::AbstractStructuredGrid) = true
 
-function GrI.vertex_key(g::AbstractStructuredGrid, k::Integer, c::Integer)
+function GridInterface.vertex_key(g::AbstractStructuredGrid, k::Integer, c::Integer)
     k = Int(k); c = Int(c)
     f, i, j = _facecell(g, k)
     r = _corners(g, f, i, j)
@@ -614,7 +614,7 @@ function GrI.vertex_key(g::AbstractStructuredGrid, k::Integer, c::Integer)
     return VertexKey(owner, t)
 end
 
-function GrI.vertex_cells(g::AbstractStructuredGrid, key::VertexKey)
+function GridInterface.vertex_cells(g::AbstractStructuredGrid, key::VertexKey)
     f, i, j = _facecell(g, key.cell)
     r = _corners(g, f, i, j)
     1 <= key.corner <= r.n || throw(BoundsError(r, key.corner))
@@ -628,19 +628,19 @@ end
 # otherwise, with the tree as the last resort.
 # ---------------------------------------------------------------------------
 
-function GrI.location_is_analytic(g::AbstractStructuredGrid)
+function GridInterface.has_analytic_location(g::AbstractStructuredGrid)
     for f in 1:nfaces(g)
-        hasfaceaxes(g, f) || return false
+        has_faceaxes(g, f) || return false
     end
     return true
 end
 
-function GrI.cellat(g::AbstractStructuredGrid, p)
+function GridInterface.cellat(g::AbstractStructuredGrid, p)
     m = best_manifold(g)
     p = check_point(m, p)
     allaxes = true
     for f in 1:nfaces(g)
-        if !hasfaceaxes(g, f)
+        if !has_faceaxes(g, f)
             allaxes = false
             continue
         end
@@ -702,5 +702,5 @@ function _walk_cellat(m, g, p)
         best == 0 && break
         k = best; d = bd
     end
-    return GrI.fallback_cellat(m, g, p)
+    return GridInterface.fallback_cellat(m, g, p)
 end

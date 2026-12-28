@@ -1,7 +1,7 @@
 using Test
 include("grids.jl")
 using GridInterfaceConformance
-const STI = GrI.STI
+const STI = GridInterface.STI
 
 leaves(tree) = (out = Int[]; STI.depth_first_search(i -> (push!(out, i); nothing), _ -> true, tree); sort!(out))
 
@@ -30,14 +30,25 @@ expected_fails(laws) = ZERO_ALLOC ? laws : filter(l -> !occursin("allocates noth
     @test cell_id(g, 2, Int) == 2
     @test_throws ArgumentError cell_id(g, 2, Float64)
     @test globalindex(g, 3) == 3
-    @test GrI.Indices.toindex(g, 2, Index(Local())) == 2
-    @test GrI.Indices.toindex(g, 2, Index(Global())) == 2
+    @test localindex(g, cell_id(g, 2)) == 2
+    @test globalindex(g, cell_id(g, 2)) == 2
     ig = IdPlanar(3, 2)                       # typed ids
     @test cell_id(ig, 5) == PlanarCell(1, 1)
     @test localindex(ig, PlanarCell(1, 1)) == 5
     @test localindex(ig, PlanarCell(3, 0)) === nothing
     @test cellidtypes(ig) == (PlanarCell,)
-    @test GrI.Indices.toindex(ig, 3, Index(PlanarCell)) == PlanarCell(2, 0)
+    @test cell_id(ig, 3, PlanarCell) == PlanarCell(2, 0)
+    # `CellID{T}()` selects ids of type `T`; an undeclared one is refused up front
+    @test collect(neighbors(ig, 3, CellID{PlanarCell}())) == [cell_id(ig, j) for j in neighbors(ig, 3)]
+    @test_throws ArgumentError neighbors(ig, 3, CellID{Float64}())
+    @test_throws "cellidtypes" neighbors(ig, 3, CellID{Float64}())
+    @test CellID(PlanarCell) === CellID{PlanarCell}()
+    # a selector is an instance: a bare type is refused, naming the spelling that works
+    @test_throws "write `CellID{PlanarCell}()`" neighbors(ig, 3, PlanarCell)
+    @test_throws "write `LocalIndex()`" neighbors(ig, 3, LocalIndex)
+    @test_throws "write `GlobalIndex()`" neighbors(ig, 3, GlobalIndex)
+    @test_throws "write `CellID{T}()`" neighbors(ig, 3, CellID)
+    @test_throws "write `CellID{PlanarCell}()`" neighbors(ig, 3, CellID{PlanarCell})
 end
 
 @testset "geometry" begin
@@ -75,7 +86,7 @@ end
         @test cellat(s, cell_centroid(s, i)) == i
     end
     rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))     # analytic location
-    @test cellat(rg, (3.3, 7.7)) == GrI.fallback_cellat(GOC.Planar(), rg, (3.3, 7.7))
+    @test cellat(rg, (3.3, 7.7)) == GridInterface.fallback_cellat(GOC.Planar(), rg, (3.3, 7.7))
     @test_noalloc cellat(rg, (3.3, 7.7))
 end
 
@@ -128,12 +139,12 @@ end
     @test sort(neighbors(g, 5; connectivity=Edge())) == [2, 4, 6, 8]
     @test sort(neighbors(g, 1)) == [2, 4, 5]
     @test sort(ring(g, 1, 2)) == [3, 6, 7, 8, 9]
-    @test neighbors(g, 1, Index(Local())) == neighbors(g, 1)
+    @test neighbors(g, 1, LocalIndex()) == neighbors(g, 1)
     s = TinyCubeSphere(2)
     @test length(neighbors(s, 1)) == 7               # cube corner: 3-valent vertex
     @test length(neighbors(s, 1; connectivity=Edge())) == 4
     rg = RegularGrid(collect(0.0:1.0:4.0), collect(0.0:1.0:4.0))       # analytic neighbours
-    @test sort(neighbors(rg, 1)) == sort(GrI.fallback_neighbors(GOC.Planar(), rg, 1, Vertex()))
+    @test sort(neighbors(rg, 1)) == sort(GridInterface.fallback_neighbors(GOC.Planar(), rg, 1, Vertex()))
 end
 
 @testset "dual" begin
@@ -155,7 +166,7 @@ end
 @testset "analytic vertex numbering" begin
     # explicit connectivity, no keys: nothing is built, the keys are derived
     m = ExplicitQuads()
-    @test vertex_numbering_is_analytic(m) && !vertices_are_analytic(m)
+    @test has_analytic_vertex_numbering(m) && !has_analytic_vertices(m)
     @test dual(m).table === nothing && GridAndVertices(m).table === nothing
     @test ncells(dual(m)) == 9 && nvertices(GridAndVertices(m)) == 9
     @test all(v -> vertex_index(m, vertex_key(m, v)) == v, 1:9)
@@ -188,11 +199,12 @@ end
     @test_throws ArgumentError cell_vertices(f, 1)
     @test_throws ArgumentError vertex_key(f, 1)
     e = try nvertices(f); nothing catch e; e end
-    @test occursin("vertex_numbering_is_analytic", e.msg) && occursin("nvertices", e.msg)
+    @test occursin("has_analytic_vertex_numbering", e.msg) && occursin("nvertices", e.msg)
     # analytic keys without a numbering: the numbering is derived and held by the dual
     k = KeyedPlanar(3, 2)
-    @test vertices_are_analytic(k) && !vertex_numbering_is_analytic(k)
-    @test nvertices(k) == 12 && dual(k).table isa GrI.Vertices.VertexNumbering && GridAndVertices(k).table isa GrI.Vertices.VertexNumbering
+    @test has_analytic_vertices(k) && !has_analytic_vertex_numbering(k)
+    @test nvertices(k) == 12 && dual(k).table isa GridInterface.Vertices.VertexNumbering &&
+        GridAndVertices(k).table isa GridInterface.Vertices.VertexNumbering
     @test all(v -> vertex_index(k, vertex_key(k, v)) == v, 1:12)
     @test collect(cell_vertices(k, 5)) == collect(cell_vertices(TinyPlanar(3, 2), 5))
     rep = check_grid(k; name="KeyedPlanar")
@@ -245,9 +257,9 @@ end
     @test neighbors(p, 1; connectivity=Edge()) == [2, 6]                     # aligned CCW from edge (c1, c2)
     s = subset(p, [7, 8, 9, 12, 13, 14])
     @test collect(neighbors(s, 5)) |> sort == [1, 2, 3, 4, 6]
-    loc = collect(neighbors(s, 5, Index(Local())))
+    loc = collect(neighbors(s, 5, LocalIndex()))
     @test length(loc) == 8 && count(==(OUTSIDE), loc) == 3
-    @test collect(neighbors(s, 5, Index(Global()))) == collect(neighbors(p, 13))
+    @test collect(neighbors(s, 5, GlobalIndex())) == collect(neighbors(p, 13))
     @test halo(s) == halo(p, [7, 8, 9, 12, 13, 14])
     @test collect(interior(subset(p, collect(1:25)))) == 1:25
     bag = PolygonBag()
@@ -269,6 +281,25 @@ end
     q = query(g, Intersects(Extents.Extent(X=(-10.0, 10.0), Y=(-10.0, 10.0))))
     @test !isempty(q) && all(i -> 2 <= (i - 1) ÷ 12 <= 3, q)
     @test query(g, CentroidIn(Extents.Extent(X=(-180.0, 180.0), Y=(60.0, 90.0)))) == 61:72
+    # the predicates are DE9IM.jl's; CentroidIn is GridInterface's own
+    @test Intersects === GridInterface.DE9IM.Intersects && Intersects(box) isa QueryPredicate
+    @test CentroidIn(box) isa QueryPredicate && !(CentroidIn(box) isa DE9IMPredicate)
+    @test parent(Intersects(box)) === box && parent(CentroidIn(box)) === box
+    @test query(p, box) == query(p, Intersects(box))
+    @test query(p, CoveredBy(Extents.Extent(X=(0.0, 2.0), Y=(0.0, 1.0)))) == [1, 2]
+    @test query(p, Covers(Extents.Extent(X=(0.2, 0.4), Y=(0.2, 0.4)))) == [1]
+    @test query(p, Disjoint(box)) == setdiff(1:ncells(p), query(p, Intersects(box)))
+    cap = GridInterface.SphericalCap(GridInterface.UnitSphereFromGeographic()((0.0, 0.0)), 0.3)
+    @test query(g, Disjoint(cap)) == setdiff(1:ncells(g), query(g, Intersects(cap)))
+    @test query(g, CoveredBy(cap)) == query(g, Within(cap))
+    @test query(g, Covers(cap)) == query(g, Contains(cap))
+    for P in (Touches, Crosses, Overlaps, Equals)   # no generic test for these
+        @test_throws "has no test for $(nameof(P))" query(p, P(box))
+        @test_throws ArgumentError query(g, P(cap))
+    end
+    @test_throws "needs a region" query(p, Intersects())
+    @test_throws "no keyword arguments" query(p, Intersects(box; tol=1))
+    @test query(GridAndTree(p), Disjoint(box)) == query(p, Disjoint(box))
 
     # chunks: lazy, chunkat, a provider's second chunking
     rg = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))
@@ -319,9 +350,12 @@ end
     @test leaves(subtree(r, ss)) == [2, 5, 9]
     # the exception: a grid with no tree of its own keeps the R-tree over just the cells
     p = TinyPlanar(6, 5)
-    @test GrI.Trees.own_tree(p, 4) === nothing && !(subtree(p, 1:30) isa MaskedCursor) && leaves(subtree(p, [2, 9])) == [2, 9]
+    @test GridInterface.Trees.own_tree(p, 4) === nothing && !(subtree(p, 1:30) isa MaskedCursor) &&
+        leaves(subtree(p, [2, 9])) == [2, 9]
     @test !(treeify(subset(p, 1:4)) isa MaskedCursor) && leaves(treeify(subset(p, 1:4))) == 1:4
-    @test GrI.Trees.own_tree(g, 4) isa Structured.TopDownQuadtreeCursor && Int(GrI.Trees.SubtreeCapacity(3)) == 3 && GrI.Trees.SubtreeCapacity(3) == 3 && max(GrI.Trees.SubtreeCapacity(3), 2) == 3
+    @test GridInterface.Trees.own_tree(g, 4) isa Structured.TopDownQuadtreeCursor &&
+        Int(GridInterface.Trees.SubtreeCapacity(3)) == 3 &&
+        GridInterface.Trees.SubtreeCapacity(3) == 3 && max(GridInterface.Trees.SubtreeCapacity(3), 2) == 3
     # a lattice block: three rows of two from a stride of ten; the rows' gaps hold nothing
     b = LatticeBlock(11, 2, 10, 3)
     @test span_range(b) == 11:32 && span_mayhold(b, 11:12) && span_mayhold(b, 32:40) && span_mayhold(b, 1:11)
@@ -367,10 +401,10 @@ end
     grids = (("TopDownQuadtreeCursor", RegularGrid(collect(0.0:1.0:24.0), collect(0.0:1.0:6.0))),
              ("FaceRootTree", TinyCubeSphere(4)), ("R-tree", TinyPlanar(7, 5)))
     for (name, g) in grids, cs in cellsets(g), hint in (ForQueries(), Balanced(), ForSweeps())
-        cells = collect(Int, cs isa GrI.AbstractGrid ? parentindices(cs) : cs)
+        cells = collect(Int, cs isa GridInterface.AbstractGrid ? parentindices(cs) : cs)
         name == "R-tree" && isempty(cells) && continue      # an R-tree over no cells does not build
         @test laws(subtree(g, cs; leaf_capacity=hint), cells, g, identity)
-        cs isa GrI.AbstractGrid && continue
+        cs isa GridInterface.AbstractGrid && continue
         # (e) a subset's own tree emits its local indices, which name the parent's cells
         s = subset(g, cells)
         @test laws(treeify(s; leaf_capacity=hint), collect(1:length(cells)), g, k -> cells[k])
@@ -461,7 +495,7 @@ end
     @test vertex_cells(gv, 5) == vertex_cells(q, 5) && vertex_key(gv, 5) == vertex_key(q, 5)
     D = dual(gv)
     @test D.table === gv.table && ncells(D) == 12 && cellat(D, vertex_point(q, 3)) == 3
-    @test dual(q).table isa GrI.Vertices.VertexTable
+    @test dual(q).table isa GridInterface.Vertices.VertexTable
     # no global state: the greps of the outline, on the sources
     files(d) = [joinpath(r, f) for (r, _, fs) in walkdir(joinpath(@__DIR__, "..", d)) for f in fs if endswith(f, ".jl")]
     srcs = vcat(files("src"), files("ext"), files("lib"))

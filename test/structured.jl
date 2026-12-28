@@ -52,7 +52,7 @@ end
     end
 
     # cellat on the RegularGrid is the axis floor
-    @test location_is_analytic(rg) && !location_is_analytic(cb) && !location_is_analytic(cube)
+    @test has_analytic_location(rg) && !has_analytic_location(cb) && !has_analytic_location(cube)
     rng = MersenneTwister(7)
     floor_ok = 0
     for _ in 1:1000
@@ -65,10 +65,11 @@ end
     @test_noalloc cellat(rg, (3.3, 4.4))
     # a spherical lon/lat RegularGrid locates through the chart, repaired against the geodesic edges
     srg = RegularGrid(GOC.Spherical(; radius=1.0), collect(lons), collect(lats))
-    @test location_is_analytic(srg) && cellat(srg, cell_centroid(srg, 100)) == 100
+    @test has_analytic_location(srg) && cellat(srg, cell_centroid(srg, 100)) == 100
     @test cellat(srg, GO.UnitSphereFromGeographic()((179.9, 0.5))) == 36 + 9 * 36
     @test cellat(srg, GO.UnitSphereFromGeographic()((-180.0, -90.0))) == 1
-    @test all(i -> GrI.cell_contains(srg, cellat(srg, cell_centroid(srg, i)), cell_centroid(srg, i)), 1:ncells(srg))
+    @test all(i -> GridInterface.cell_contains(srg, cellat(srg, cell_centroid(srg, i)),
+        cell_centroid(srg, i)), 1:ncells(srg))
 
     # on a warped CellBasedGrid the walk agrees with the tree fallback
     warp = CellBasedGrid([GO.UnitSphereFromGeographic()((lo + 6sind(3la), la + 4sind(2lo)))
@@ -151,7 +152,7 @@ end
     # neighbours: aligned, counter-clockwise, across periodic seams and poles
     @test neighbors(rg, 22; connectivity=Edge()) == [2, 23, 42, 21] && neighbors(rg, 22) == [2, 3, 23, 43, 42, 41, 21, 1]
     @test neighbors(rg, 1) == [2, 22, 21] && neighbors(rg, 1; connectivity=Edge()) == [2, 21]
-    @test winding(rg) isa CounterClockwise && maxneighbors(rg, Edge()) == 4 && neighbors_are_analytic(rg)
+    @test winding(rg) isa CounterClockwise && maxneighbors(rg, Edge()) == 4 && has_analytic_neighbors(rg)
     @test neighbors(cb, 1; connectivity=Edge()) == [2, 37, 36]                 # south-pole cell: no neighbour across the pole
     @test neighbors(cb, 36; connectivity=Edge()) == [1, 72, 35]                # periodic seam at the dateline
     @test length(neighbors(cb, 1)) == 38 && 36 in neighbors(cb, 1) && 3 in neighbors(cb, 1)   # the pole fan
@@ -203,7 +204,7 @@ end
     end
     @test seam == 12 * 3 * 2                                                    # 12 cube edges × 3 cells, both sides
     @test count(i -> length(neighbors(cube, i)) == 7, 1:ncells(cube)) == 24 && all(i -> length(neighbors(cube, i)) in (7, 8), 1:ncells(cube))   # 3 cells at each of the 8 cube corners
-    @test neighbors_are_analytic(cube) && neighbors_are_analytic(cb)
+    @test has_analytic_neighbors(cube) && has_analytic_neighbors(cb)
     # the seam table pairs each cube edge with one other face, reversed; crossing back lands on the cell left
     for f in 1:6, s in 1:4
         f2, s2, rev = _CUBE_SEAMS[f][s]
@@ -247,7 +248,7 @@ end
         @test all(j -> i in neighbors(cube, j), js)
     end
     # vertices: analytic keys; cube corners are 3-cell fans; pole fans close
-    @test vertices_are_analytic(cube) && nvertices(cube) == 56                 # V = 2 + E - F = 2 + 108 - 54
+    @test has_analytic_vertices(cube) && nvertices(cube) == 56                 # V = 2 + E - F = 2 + 108 - 54
     @test count(v -> length(vertex_cells(cube, v)) == 3, 1:nvertices(cube)) == 8
     @test all(v -> !vertex_isopen(cube, v), 1:nvertices(cube))
     @test nvertices(cb) == 36 * 17 + 2 && length(vertex_cells(cb, vertex_key(cb, 1, 1))) == 36
@@ -266,7 +267,7 @@ end
     # ExplicitPolygonGrid: cell indices, tiles and the tree from the lattice, cells from the polygons
     polys = [GI.Polygon([[(i + 0.2j, j), (i + 1 + 0.2j, j), (i + 1.2 + 0.2j, j + 1), (i + 0.2 + 0.2j, j + 1), (i + 0.2j, j)]])
              for i in 0:7, j in 0:5]
-    ep = ExplicitPolygonGrid(polys)
+    ep = ExplicitPolygonGrid(GOC.Planar(), polys)
     @test cellshape(ep) isa GeneralCells && ncells(ep) == 48 && cell_geometry(ep, 10) === polys[2, 2]
     @test_throws ArgumentError cell_boundary(ep, 1)
     @test_throws ArgumentError Structured.facevertex(ep, 1, 1, 1)

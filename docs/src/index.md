@@ -17,9 +17,14 @@ grid defines:
 |---|---|
 | `MyGrid <: AbstractGrid` (or `isgrid(::MyGrid) = true`) | membership |
 | [`ncells`](@ref)`(grid)` | the number of cells |
-| [`best_manifold`](@ref)`(grid)` | `Planar()` or `Spherical(radius = r)` |
+| [`best_manifold`](@ref)`(grid)` | the manifold the grid stores in a field: `Planar()`, `Spherical()`, ... |
 | [`cellshape`](@ref)`(grid)` | `ConvexCells()`, `SimpleCells()` or `GeneralCells()` |
 | [`cell_boundary`](@ref)`(grid, i)`, or [`cell_geometry`](@ref)`(grid, i)` for `GeneralCells` | the geometry of cell `i` |
+
+Every grid instance holds its manifold, and `best_manifold` returns that
+field. Lengths and `cellsize` are in the unit of the manifold's radius, and
+areas in the square of that unit. A spherical grid usually takes `Spherical()`
+as GeometryOpsCore constructs it; pass another manifold to work in other units.
 
 Without GeometryOps, a grid also defines [`cell_extent`](@ref)`(grid, i)` and
 [`treeify`](@ref)`(grid, n)`.

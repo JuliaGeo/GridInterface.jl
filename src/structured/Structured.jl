@@ -21,7 +21,7 @@ require the corresponding subtype; foreign types must adopt it or use an
 adapter.
 
 Shared-vertex faces with separable coordinates add the axis hooks
-([`hasfaceaxes`](@ref), [`faceaxes`](@ref), [`facecoords`](@ref),
+([`has_faceaxes`](@ref), [`faceaxes`](@ref), [`facecoords`](@ref),
 [`faceperiod`](@ref), [`facelocalindex`](@ref)) to derive point location from the
 axes. Seams are declared through [`facecross`](@ref); [`facefan`](@ref) covers
 vertices the seam walk cannot reach, such as a lon/lat pole. Providers with
@@ -34,18 +34,18 @@ The three concrete grids ([`CellBasedGrid`](@ref), [`RegularGrid`](@ref),
 """
 module Structured
 
-import ..GridInterface as GrI
+import ..GridInterface
 using ..GridInterface: AbstractGrid, ncells, check_point, iscurved, UnitSphericalPoint, SphericalCap,
     UnitSphereFromGeographic
 using ..Indices: parentindices
 using ..Geometry: cellshape, ConvexCells, GeneralCells, SingleRing, cell_boundary, cell_corners, cell_geometry,
     cell_extent, cell_contains, isglobal
-using ..Location: cellat, location_is_analytic
+using ..Location: cellat, has_analytic_location
 using ..Trees: treeify, subtree, leaf_capacity, Balanced, ForSweeps, ForQueries, grid_extent
 using ..Subsets: chunks, chunkat, Subset
 using ..Neighbors: neighbors, Connectivity, Edge, Vertex, winding, CounterClockwise, Unordered, maxneighbors,
-    neighbors_are_analytic
-using ..Vertices: VertexKey, vertex_key, vertex_cells, vertices_are_analytic
+    has_analytic_neighbors
+using ..Vertices: VertexKey, vertex_key, vertex_cells, has_analytic_vertices
 import ..GridInterface: STI, split_weight, subtree_indices
 import ..Trees: index_span, MaskedCursor
 using SmallCollections: SmallVector, push
@@ -63,7 +63,7 @@ include("tiles.jl")
 
 export AbstractLatticeGrid, AbstractStructuredGrid, isstructured
 export nfaces, facesize, facevertex, faceindex, facecell
-export hasfaceaxes, faceaxes, facecoords, faceperiod, facelocalindex, facecolumnmajor
+export has_faceaxes, faceaxes, facecoords, faceperiod, facelocalindex, facecolumnmajor
 export facecross, facefan
 export blockextent
 # A provider whose storage tiles are irregular (a DiskArrays raster) builds its

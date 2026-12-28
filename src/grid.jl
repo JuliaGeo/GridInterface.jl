@@ -34,9 +34,12 @@ function ncells end
 """
     best_manifold(grid)
 
-**Required.** The manifold the grid lives on (`Planar()`, `Spherical(radius = r)`,
-...). This is `GeometryOpsCore.best_manifold`, the binding ConservativeRegridding
-calls.
+**Required.** The manifold the grid lives on (`Planar()`, `Spherical()`,
+`Spherical(radius = r)`, ...). Every grid instance stores its manifold in a
+field and returns that field here; it is never assumed from the grid's type.
+Lengths and `cellsize` are in the unit of the manifold's radius, and areas in
+the square of that unit. This is `GeometryOpsCore.best_manifold`, the binding
+ConservativeRegridding calls.
 
 On a spherical (or ellipsoidal) manifold every point is a `UnitSphericalPoint`
 and every extent a `SphericalCap`; the core refuses other types. The radius is

@@ -73,13 +73,13 @@ CellBasedGrid(manifold::Manifold, points::AbstractMatrix; periodic=nothing, coll
         _seamflag(collapsed, () -> _collapsed(points)))
 function _periodic(points)
     ni, nj = size(points)
-    return (all(b -> GrI._near(points[1, b], points[ni, b]), 1:nj),
-            all(a -> GrI._near(points[a, 1], points[a, nj]), 1:ni))
+    return (all(b -> GridInterface._near(points[1, b], points[ni, b]), 1:nj),
+            all(a -> GridInterface._near(points[a, 1], points[a, nj]), 1:ni))
 end
 function _collapsed(points)
     ni, nj = size(points)
-    return (all(a -> GrI._near(points[a, 1], points[1, 1]), 2:ni),
-            all(a -> GrI._near(points[a, nj], points[1, nj]), 2:ni))
+    return (all(a -> GridInterface._near(points[a, 1], points[1, 1]), 2:ni),
+            all(a -> GridInterface._near(points[a, nj], points[1, nj]), 2:ni))
 end
 GOC.best_manifold(g::CellBasedGrid) = g.manifold
 nfaces(::CellBasedGrid) = 1
@@ -90,7 +90,7 @@ Base.@propagate_inbounds facevertex(g::CellBasedGrid, f, a, b) = g.points[a, b]
 @inline facecross(g::CellBasedGrid, f, i, j, s) =
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::CellBasedGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
-GrI.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
+GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 
 """
     RegularGrid(x::AbstractVector, y::AbstractVector; periodic = nothing, collapsed = nothing)
@@ -135,8 +135,8 @@ _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
 @inline facecross(g::RegularGrid, f, i, j, s) =
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
-GrI.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
-hasfaceaxes(::RegularGrid, f) = true
+GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
+has_faceaxes(::RegularGrid, f) = true
 faceaxes(g::RegularGrid, f) = (g.x, g.y)
 facecoords(g::RegularGrid, f, p) = iscurved(g.manifold) ? GeographicFromUnitSphere()(p) :
     (Float64(GI.x(p)), Float64(GI.y(p)))
@@ -144,7 +144,7 @@ facecoords(g::RegularGrid, f, p) = iscurved(g.manifold) ? GeographicFromUnitSphe
 _axisperiod(m) = iscurved(m) ? (360.0, nothing) : (nothing, nothing)
 faceperiod(g::RegularGrid, f) = _axisperiod(g.manifold)
 # a spherical lon/lat grid spanning 360° × 180° covers the sphere
-GrI.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
+GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
     last(g.x) - first(g.x) >= 360 && first(g.y) <= -90 && last(g.y) >= 90
 function _blockextent(::Planar, g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int})
     return Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
@@ -152,10 +152,9 @@ end
 _cellextent(m::Planar, g::RegularGrid, f, i, j) = _blockextent(m, g, f, i:i, j:j)
 
 """
-    ExplicitPolygonGrid(polygons::AbstractMatrix)
-    ExplicitPolygonGrid(manifold, polygons)
+    ExplicitPolygonGrid(manifold, polygons::AbstractMatrix)
 
-One face of stored polygons (`Planar()` by default). The lattice gives it
+One face of stored polygons on `manifold`. The lattice gives it
 cell indices, tiles and the quadtree; its cells are the polygons as given
 (`GeneralCells`: [`cell_geometry`](@ref GridInterface.Geometry.cell_geometry), no
 lattice ring, no `facevertex`), with geometric fallbacks for everything else.
@@ -164,15 +163,14 @@ struct ExplicitPolygonGrid{M<:Manifold,P<:AbstractMatrix} <: AbstractLatticeGrid
     manifold::M
     polygons::P
 end
-ExplicitPolygonGrid(polygons::AbstractMatrix) = ExplicitPolygonGrid(Planar(), polygons)
 GOC.best_manifold(g::ExplicitPolygonGrid) = g.manifold
 nfaces(::ExplicitPolygonGrid) = 1
 @inline faceindex(g::ExplicitPolygonGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::ExplicitPolygonGrid, k) = _colmajor_cell(g, k)
 facesize(g::ExplicitPolygonGrid, f) = size(g.polygons)
 
-GrI.cell_geometry(g::ExplicitPolygonGrid, k::Integer) = ((_, i, j) = _facecell(g, k); g.polygons[i, j])
-GrI.cell_extent(g::ExplicitPolygonGrid, k::Integer) =
+GridInterface.cell_geometry(g::ExplicitPolygonGrid, k::Integer) = ((_, i, j) = _facecell(g, k); g.polygons[i, j])
+GridInterface.cell_extent(g::ExplicitPolygonGrid, k::Integer) =
     ((_, i, j) = _facecell(g, k); _blockextent(g.manifold, g, 1, i:i, j:j))
 _cellextent(m, g::ExplicitPolygonGrid, f, i, j) = _blockextent(m, g, f, i:i, j:j)
 blockextent(g::ExplicitPolygonGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =

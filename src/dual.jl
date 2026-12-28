@@ -10,10 +10,10 @@
 # Identity has two layers:
 #  - keys: `VertexKey(owner, k)`, corner `k` (of `cell_corners`) of the
 #    canonical owner cell (the lowest index meeting at the vertex). A
-#    provider with analytic vertices (`vertices_are_analytic`) names them
+#    provider with analytic vertices (`has_analytic_vertices`) names them
 #    locally in O(1), with no table.
 #  - the dense numbering `1:nvertices(grid)`: the provider's own
-#    (`vertex_numbering_is_analytic`), derived from the keys (an O(n) count of
+#    (`has_analytic_vertex_numbering`), derived from the keys (an O(n) count of
 #    owned corners), or read from the fallback vertex table.
 #
 # Neither precomputation is cached here: `vertex_table` and `vertex_numbering`
@@ -65,17 +65,17 @@ end
 Base.isless(a::VertexKey, b::VertexKey) = isless((a.cell, a.corner), (b.cell, b.corner))
 
 """
-    vertices_are_analytic(grid) -> Bool
+    has_analytic_vertices(grid) -> Bool
 
 Whether the grid names its vertices itself through keys: it defines
 [`vertex_key`](@ref)`(grid, i, k)` and [`vertex_cells`](@ref)`(grid, key)` in
 O(1) with no table, and the dense numbering is derived. Default `false`: the
 geometric fallback merges corners into a [`VertexTable`](@ref).
 """
-vertices_are_analytic(grid) = false
+has_analytic_vertices(grid) = false
 
 """
-    vertex_numbering_is_analytic(grid) -> Bool
+    has_analytic_vertex_numbering(grid) -> Bool
 
 Whether the grid answers the dense vertex verbs itself in O(1), by index
 arithmetic or its own connectivity, so no numbering or table is ever built
@@ -86,7 +86,7 @@ and `vertex_index(grid, key)`; without keys it defines `nvertices`,
 Default `false`: the numbering is derived from the keys, or the geometric
 table is built.
 """
-vertex_numbering_is_analytic(grid) = false
+has_analytic_vertex_numbering(grid) = false
 
 """
     VertexTable
@@ -135,8 +135,8 @@ function vertex_numbering(grid)
     return VertexNumbering(offs)
 end
 "The precomputation the dense vertex verbs of `grid` need: its numbering, its table, or nothing."
-_vertex_precomputation(grid) = vertex_numbering_is_analytic(grid) ? nothing :
-    vertices_are_analytic(grid) ? vertex_numbering(grid) : vertex_table(grid)
+_vertex_precomputation(grid) = has_analytic_vertex_numbering(grid) ? nothing :
+    has_analytic_vertices(grid) ? vertex_numbering(grid) : vertex_table(grid)
 function _nowned(grid, i)
     c = 0
     for k in 1:length(cell_corners(grid, i))
@@ -147,11 +147,11 @@ function _nowned(grid, i)
 end
 
 # --- keys derived from a provider's own dense connectivity ------------------------
-# (`vertex_numbering_is_analytic` without `vertices_are_analytic`)
+# (`has_analytic_vertex_numbering` without `has_analytic_vertices`)
 
-_derives_keys(grid) = vertex_numbering_is_analytic(grid) && !vertices_are_analytic(grid)
+_derives_keys(grid) = has_analytic_vertex_numbering(grid) && !has_analytic_vertices(grid)
 @noinline _missing_dense(grid, f) = throw(ArgumentError(
-    "$(typeof(grid)) declares vertex_numbering_is_analytic but defines no `$f(grid, ...)` dense method"))
+    "$(typeof(grid)) declares has_analytic_vertex_numbering but defines no `$f(grid, ...)` dense method"))
 
 # the canonical key of dense vertex v: its corner on the lowest cell of its fan
 function _dense_key(grid, v)
@@ -189,8 +189,8 @@ table. Either is O(ncells) per call on a plain grid: hold it through
 [`GridAndVertices`](@ref) where the dense verbs are called repeatedly.
 """
 function nvertices(grid)
-    vertex_numbering_is_analytic(grid) && _missing_dense(grid, :nvertices)
-    return vertices_are_analytic(grid) ? vertex_numbering(grid).offsets[end] : length(vertex_table(grid).points)
+    has_analytic_vertex_numbering(grid) && _missing_dense(grid, :nvertices)
+    return has_analytic_vertices(grid) ? vertex_numbering(grid).offsets[end] : length(vertex_table(grid).points)
 end
 
 """
@@ -201,8 +201,8 @@ Dense vertex numbers of cell `i`, counter-clockwise: a subsequence of
 repeated corners appear once).
 """
 function cell_vertices(grid, i::Integer)
-    vertices_are_analytic(grid) && return MappedVec(key -> vertex_index(grid, key), cell_vertex_keys(grid, i))
-    vertex_numbering_is_analytic(grid) && _missing_dense(grid, :cell_vertices)
+    has_analytic_vertices(grid) && return MappedVec(key -> vertex_index(grid, key), cell_vertex_keys(grid, i))
+    has_analytic_vertex_numbering(grid) && _missing_dense(grid, :cell_vertices)
     t = vertex_table(grid)
     return view(t.cell_verts, t.cell_ptr[i]:t.cell_ptr[i+1]-1)
 end
@@ -216,15 +216,15 @@ counter-clockwise around it; for an open fan ([`vertex_isopen`](@ref)), in fan
 order from the boundary edge where the fan starts.
 """
 function vertex_cells(grid, v::Integer)
-    vertices_are_analytic(grid) && return vertex_cells(grid, vertex_key(grid, v))
-    vertex_numbering_is_analytic(grid) && _missing_dense(grid, :vertex_cells)
+    has_analytic_vertices(grid) && return vertex_cells(grid, vertex_key(grid, v))
+    has_analytic_vertex_numbering(grid) && _missing_dense(grid, :vertex_cells)
     t = vertex_table(grid)
     return view(t.vert_cells, t.vert_ptr[v]:t.vert_ptr[v+1]-1)
 end
-vertex_cells(grid, key::VertexKey) = vertices_are_analytic(grid) ? _missing_keyed(grid, :vertex_cells) :
+vertex_cells(grid, key::VertexKey) = has_analytic_vertices(grid) ? _missing_keyed(grid, :vertex_cells) :
     vertex_cells(grid, vertex_index(grid, key))
 @noinline _missing_keyed(grid, f) = throw(ArgumentError(
-    "$(typeof(grid)) declares vertices_are_analytic but defines no `$f(grid, ...)` keyed method"))
+    "$(typeof(grid)) declares has_analytic_vertices but defines no `$f(grid, ...)` keyed method"))
 
 """
     vertex_point(grid, v)
@@ -233,8 +233,8 @@ vertex_cells(grid, key::VertexKey) = vertices_are_analytic(grid) ? _missing_keye
 The point of a vertex.
 """
 function vertex_point(grid, v::Integer)
-    vertices_are_analytic(grid) && return vertex_point(grid, vertex_key(grid, v))
-    vertex_numbering_is_analytic(grid) && _missing_dense(grid, :vertex_point)
+    has_analytic_vertices(grid) && return vertex_point(grid, vertex_key(grid, v))
+    has_analytic_vertex_numbering(grid) && _missing_dense(grid, :vertex_point)
     return vertex_table(grid).points[v]
 end
 vertex_point(grid, key::VertexKey) = cell_corners(grid, key.cell)[key.corner]
@@ -251,8 +251,8 @@ The boundary band (between the outer centroids and the grid edge) is consumer
 policy.
 """
 function vertex_isopen(grid, v::Integer)
-    vertices_are_analytic(grid) && return vertex_isopen(grid, vertex_key(grid, v))
-    vertex_numbering_is_analytic(grid) && _missing_dense(grid, :vertex_isopen)
+    has_analytic_vertices(grid) && return vertex_isopen(grid, vertex_key(grid, v))
+    has_analytic_vertex_numbering(grid) && _missing_dense(grid, :vertex_isopen)
     return vertex_table(grid).isopen[v]
 end
 function vertex_isopen(grid, key::VertexKey)
@@ -284,14 +284,14 @@ end
     vertex_key(grid, v::Integer) -> VertexKey
 
 The canonical key of corner `k` of cell `i` (`nothing` when that corner is not
-a vertex), or of dense vertex `v`. A grid with [`vertices_are_analytic`](@ref)
+a vertex), or of dense vertex `v`. A grid with [`has_analytic_vertices`](@ref)
 defines the three-argument form (and the two-argument one when its numbering
 is analytic too); a grid with its own dense connectivity has both derived from
 it; otherwise they are read from the fallback table.
 """
 function vertex_key(grid, i::Integer, k::Integer)
-    vertices_are_analytic(grid) && _missing_keyed(grid, :vertex_key)
-    if vertex_numbering_is_analytic(grid)
+    has_analytic_vertices(grid) && _missing_keyed(grid, :vertex_key)
+    if has_analytic_vertex_numbering(grid)
         v = _dense_index(grid, VertexKey(i, k))
         return v == 0 ? nothing : _dense_key(grid, v)
     end
@@ -302,8 +302,8 @@ function vertex_key(grid, i::Integer, k::Integer)
     return nothing
 end
 function vertex_key(grid, v::Integer)
-    if vertices_are_analytic(grid)
-        vertex_numbering_is_analytic(grid) && _missing_dense(grid, :vertex_key)
+    if has_analytic_vertices(grid)
+        has_analytic_vertex_numbering(grid) && _missing_dense(grid, :vertex_key)
         offs = vertex_numbering(grid).offsets
         1 <= v <= offs[end] || throw(BoundsError(grid, v))
         c = searchsortedlast(offs, v - 1)
@@ -314,7 +314,7 @@ function vertex_key(grid, v::Integer)
         end
         error("inconsistent vertex numbering")
     end
-    vertex_numbering_is_analytic(grid) && return _dense_key(grid, v)
+    has_analytic_vertex_numbering(grid) && return _dense_key(grid, v)
     return _table_key(vertex_table(grid), v)
 end
 function _table_key(t::VertexTable, v)
@@ -334,8 +334,8 @@ end
 The dense number of a vertex key (any corner key of the vertex is accepted).
 """
 function vertex_index(grid, key::VertexKey)
-    if vertices_are_analytic(grid)
-        vertex_numbering_is_analytic(grid) && _missing_dense(grid, :vertex_index)
+    if has_analytic_vertices(grid)
+        has_analytic_vertex_numbering(grid) && _missing_dense(grid, :vertex_index)
         key = vertex_key(grid, key.cell, key.corner)
         key === nothing && throw(ArgumentError("corner is not a vertex"))
         c = key.cell
@@ -346,7 +346,7 @@ function vertex_index(grid, key::VertexKey)
         end
         return r
     end
-    if vertex_numbering_is_analytic(grid)
+    if has_analytic_vertex_numbering(grid)
         v = _dense_index(grid, key)
         v == 0 || return v
     else
@@ -365,10 +365,10 @@ The canonical keys of cell `i`'s vertices, in [`cell_vertices`](@ref) order.
 Generic for analytic vertices: one key per corner (lazy).
 """
 function cell_vertex_keys(grid, i::Integer)
-    if vertices_are_analytic(grid)
+    if has_analytic_vertices(grid)
         return FuncVec(k -> vertex_key(grid, i, k)::VertexKey, length(cell_corners(grid, i)))
     end
-    vertex_numbering_is_analytic(grid) && return MappedVec(v -> _dense_key(grid, v), cell_vertices(grid, i))
+    has_analytic_vertex_numbering(grid) && return MappedVec(v -> _dense_key(grid, v), cell_vertices(grid, i))
     t = vertex_table(grid)
     return MappedVec(v -> _table_key(t, v), view(t.cell_verts, t.cell_ptr[i]:t.cell_ptr[i+1]-1))
 end
@@ -422,7 +422,7 @@ GOC.best_manifold(d::DualGrid) = best_manifold(d.primal)
 cellshape(::DualGrid) = SimpleCells()
 isglobal(d::DualGrid) = isglobal(d.primal)
 cell_centroid(d::DualGrid, v::Integer) = _vpoint(d, v)
-location_is_analytic(d::DualGrid) = location_is_analytic(d.primal) && vertices_are_analytic(d.primal)
+has_analytic_location(d::DualGrid) = has_analytic_location(d.primal) && has_analytic_vertices(d.primal)
 
 # prev/next vertex of v around cell c (cell rings are CCW); repeats stepped over
 function _ring_neighbours(d, c, v)
@@ -554,7 +554,7 @@ _like(a, x...) = typeof(a)(x...)
 `grid` paired with the precomputation its dense vertex numbering needs: the
 geometric [`VertexTable`](@ref) (the fallback's merged corners), the derived
 numbering of a grid with analytic vertices, or `nothing` for a grid whose
-numbering is analytic ([`vertex_numbering_is_analytic`](@ref)). The dense
+numbering is analytic ([`has_analytic_vertex_numbering`](@ref)). The dense
 vertex verbs (`nvertices`, `cell_vertices`, `vertex_cells`, `vertex_point`,
 `vertex_isopen`, `vertex_key`, `vertex_index`, `cell_vertex_keys`, `vertexat`)
 read the stored table; everything else forwards. Build once where those verbs
@@ -581,18 +581,18 @@ for (f, Ts) in ((:nvertices, ()), (:cell_vertices, (Integer,)), (:cell_vertex_ke
                 (:vertex_isopen, (Integer,)), (:vertex_isopen, (VertexKey,)),
                 (:vertex_key, (Integer,)), (:vertex_index, (VertexKey,)), (:vertexat, (Any,)))
     args = _fwd_args(Ts)
-    @eval $f(g::GridAndVertices, $(_fwd_sig(Ts)...)) = vertex_numbering_is_analytic(g.grid) ?
+    @eval $f(g::GridAndVertices, $(_fwd_sig(Ts)...)) = has_analytic_vertex_numbering(g.grid) ?
         $f(g.grid, $(args...)) : invoke($f, Tuple{Any,$(Ts...)}, g, $(args...))
 end
 # The keyed forms are the provider's on a grid with analytic vertices.
-vertex_key(g::GridAndVertices, i::Integer, k::Integer) = vertices_are_analytic(g) ?
+vertex_key(g::GridAndVertices, i::Integer, k::Integer) = has_analytic_vertices(g) ?
     vertex_key(g.grid, i, k) : invoke(vertex_key, Tuple{Any,Integer,Integer}, g, i, k)
-vertex_cells(g::GridAndVertices, key::VertexKey) = vertices_are_analytic(g) ?
+vertex_cells(g::GridAndVertices, key::VertexKey) = has_analytic_vertices(g) ?
     vertex_cells(g.grid, key) : invoke(vertex_cells, Tuple{Any,VertexKey}, g, key)
 
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
 forward_wrapped!(@__MODULE__, :vertices,
-    (:conformity, ()), (:vertices_are_analytic, ()), (:vertex_numbering_is_analytic, ()),
+    (:conformity, ()), (:has_analytic_vertices, ()), (:has_analytic_vertex_numbering, ()),
     (:nvertices, ()), (:dual, ()),
     (:cell_vertices, (Integer,)), (:cell_vertex_keys, (Integer,)),
     (:vertex_cells, (Integer,)), (:vertex_cells, (VertexKey,)),

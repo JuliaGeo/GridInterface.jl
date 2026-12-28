@@ -1,12 +1,12 @@
 # ===========================================================================
 # Point location and region queries: which cells hold a point, which cells a
-# region selects. Moved here from geometry.jl (`location_is_analytic`,
+# region selects. Moved here from geometry.jl (`has_analytic_location`,
 # `cellat`, `cellsat`) and tree.jl (`query` and its predicates); the
 # containment test they end in, `cell_contains`, stays with the geometry.
 # ===========================================================================
 
 """
-    location_is_analytic(grid) -> Bool
+    has_analytic_location(grid) -> Bool
 
 Whether [`cellat`](@ref) answers without a tree descent (a DGGS inverse
 projection, a raster's index arithmetic). Default `false`. An analytic answer
@@ -14,7 +14,7 @@ must agree with [`cell_contains`](@ref GridInterface.Geometry.cell_contains): `c
 on points near edges too (a conformance law), so a grid whose true edges are
 curved densifies its boundary.
 """
-location_is_analytic(grid) = false
+has_analytic_location(grid) = false
 
 """
     cellat(grid, p) -> Union{Int,Nothing}
@@ -45,18 +45,43 @@ cellsat(grid, p) = (m = best_manifold(grid); fallback_cellsat(m, grid, check_poi
 # ---------------------------------------------------------------------------
 
 """
-    abstract type QueryPredicate
+    CentroidIn(region)
 
-What [`query`](@ref) tests each candidate cell against. The region `r` is a
-GeoInterface polygon or multipolygon (with `UnitSphericalPoint` vertices on
-the sphere), an `Extents.Extent`, or (sphere) a `SphericalCap`:
+Select the cells whose [`cell_centroid`](@ref GridInterface.Geometry.cell_centroid)
+lies in the closed `region`. GridInterface's own predicate: it is not a DE-9IM
+relation, so DE9IM.jl has no such type. `parent(pred)` is the region, as it is
+for the DE9IM.jl predicates.
+"""
+struct CentroidIn{G}
+    region::G
+end
+Base.parent(p::CentroidIn) = p.region
+
+"""
+    QueryPredicate = Union{DE9IMPredicate, CentroidIn}
+
+What [`query`](@ref) tests each candidate cell against: a DE9IM.jl predicate
+(`Intersects`, `Within`, ...; DE9IM.jl's names are re-exported here) or
+[`CentroidIn`](@ref). The predicate wraps the region `r`, read back with
+`parent(pred)`: a GeoInterface polygon or multipolygon (with
+`UnitSphericalPoint` vertices on the sphere), an `Extents.Extent`, or (sphere)
+a `SphericalCap`. The cell is the first geometry of the relation and `r` the
+second, as DE9IM.jl defines its predicates:
 
 | predicate | a cell is selected when |
 |---|---|
-| [`Intersects`](@ref)`(r)` | the closed cell and `r` share at least a point |
-| [`Within`](@ref)`(r)` | the cell lies inside `r` (boundaries may touch) |
-| [`Contains`](@ref)`(r)` | the cell contains all of `r` |
+| `Intersects(r)` | the closed cell and `r` share at least a point |
+| `Disjoint(r)` | the closed cell and `r` share no point |
+| `Within(r)`, `CoveredBy(r)` | the cell lies inside `r` (boundaries may touch) |
+| `Contains(r)`, `Covers(r)` | the cell contains all of `r` (boundaries may touch) |
 | [`CentroidIn`](@ref)`(r)` | [`cell_centroid`](@ref GridInterface.Geometry.cell_centroid) lies in closed `r` |
+
+A cell and a region are both areas, and for two areas `Within` and `CoveredBy`
+select the same cells, as do `Contains` and `Covers`. The generic `query`
+answers only these; for `Touches`, `Crosses`, `Overlaps` and `Equals` it throws
+an `ArgumentError`, and a provider with its own query engine may answer them.
+Keyword arguments given to a DE9IM.jl predicate (`Intersects(r; kw...)`) are
+for such a provider; the generic `query` refuses them.
 
 **A lon/lat `Extents.Extent{(:X,:Y)}` on the sphere** is read as DGG reads it:
 the box boundary sampled every 2° or finer along its parallels and meridians,
@@ -64,23 +89,7 @@ joined by great-circle arcs, as a polygon. Candidates come from the cap that
 covers it ([`query_region`](@ref)); the predicate is then exact against that
 polygon. On the plane an `Extent` is the rectangle.
 """
-abstract type QueryPredicate end
-"Select cells sharing at least a point with the region (closed sets)."
-struct Intersects{G} <: QueryPredicate
-    region::G
-end
-"Select cells lying inside the region (touching its boundary allowed)."
-struct Within{G} <: QueryPredicate
-    region::G
-end
-"Select cells that contain the whole region."
-struct Contains{G} <: QueryPredicate
-    region::G
-end
-"Select cells whose centroid lies in the closed region."
-struct CentroidIn{G} <: QueryPredicate
-    region::G
-end
+const QueryPredicate = Union{DE9IMPredicate,CentroidIn}
 
 """
     query(grid, pred::QueryPredicate) -> Vector{Int}
@@ -139,7 +148,7 @@ query_region(::Any, ext::SphericalCap) = ext
 
 # The grid's own analytic answer if it has one; otherwise the tree-backed
 # fallback on the pair itself, whose `treeify` is the stored tree.
-cellat(g::GridAndTree, p) = location_is_analytic(g.grid) ? cellat(g.grid, p) :
+cellat(g::GridAndTree, p) = has_analytic_location(g.grid) ? cellat(g.grid, p) :
     fallback_cellat(best_manifold(g), g, check_point(best_manifold(g), p))
 cellsat(g::GridAndTree, p) = fallback_cellsat(best_manifold(g), g, check_point(best_manifold(g), p))
 query(g::GridAndTree, pred::QueryPredicate) = fallback_query(best_manifold(g), g, pred)
@@ -147,5 +156,5 @@ query(g::GridAndTree, region) = query(g, Intersects(region))
 
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
 forward_wrapped!(@__MODULE__, :location,
-    (:location_is_analytic, ()), (:cellat, (Any,)), (:cellsat, (Any,)),
+    (:has_analytic_location, ()), (:cellat, (Any,)), (:cellsat, (Any,)),
     (:query, (QueryPredicate,)), (:query, (Any,)))

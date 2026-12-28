@@ -7,8 +7,7 @@ using GridInterface.Indices, GridInterface.Geometry, GridInterface.Trees, GridIn
     GridInterface.Neighbors, GridInterface.Vertices, GridInterface.Subsets
 using GridInterfaceConformance
 using GridInterfaceConformance.Mocks
-import GridInterface as GrI
-import GridInterfaceConformance as Conf
+import GridInterfaceConformance
 using GridInterface.Structured
 include(joinpath(@__DIR__, "..", "..", "..", "test", "grids.jl"))
 
@@ -80,23 +79,25 @@ ids = IdPlanar(6, 5)      # typed ids and a provider's own cell_area
 
 # Keep the disc and rings internally consistent so only the independent
 # adjacency-distance law can expose a missing or misplaced second ring.
-struct WrongSecondRing{G} <: GrI.AbstractWrappedGrid
+struct WrongSecondRing{G} <: GridInterface.AbstractWrappedGrid
     grid::G
     fault::Symbol
 end
 Base.parent(g::WrongSecondRing) = g.grid
-function GrI.ring(g::WrongSecondRing, i::Integer, k::Integer; connectivity::GrI.Connectivity=Vertex())
+function GridInterface.ring(g::WrongSecondRing, i::Integer, k::Integer;
+    connectivity::GridInterface.Connectivity=Vertex())
     k == 2 || return ring(parent(g), i, k; connectivity)
     return g.fault === :missing ? Int[] : ring(parent(g), i, 3; connectivity)
 end
-function GrI.neighbors(g::WrongSecondRing, i::Integer, k::Integer; connectivity::GrI.Connectivity=Vertex())
+function GridInterface.neighbors(g::WrongSecondRing, i::Integer, k::Integer;
+    connectivity::GridInterface.Connectivity=Vertex())
     k == 2 || return neighbors(parent(g), i, k; connectivity)
     return vcat(ring(g, i, 1; connectivity), ring(g, i, 2; connectivity))
 end
 
 function neighbor_report(g)
     rep = ConformanceReport(string(typeof(g)))
-    Conf.check_neighbors!(rep, g, best_manifold(g), collect(1:ncells(g)))
+    GridInterfaceConformance.check_neighbors!(rep, g, best_manifold(g), collect(1:ncells(g)))
     return rep
 end
 
@@ -139,7 +140,7 @@ end
     # the polygon bag stores Vector{Any}: only the performance family may fail
     @test failed_families(check_grid(PolygonBag(); name="PolygonBag")) == [:performance]
     polys = [GI.Polygon([[(i + 0.2j, j), (i + 1 + 0.2j, j), (i + 1.2 + 0.2j, j + 1), (i + 0.2 + 0.2j, j + 1), (i + 0.2j, j)]]) for i in 0:7, j in 0:5]
-    @test failed_families(check_grid(ExplicitPolygonGrid(polys); name="ExplicitPolygonGrid")) ⊆ [:performance]
+    @test failed_families(check_grid(ExplicitPolygonGrid(GOC.Planar(), polys); name="ExplicitPolygonGrid")) ⊆ [:performance]
     expect_clean(check_laziness(TinyPlanar(4, 3), TinyPlanar(16, 12)))
     expect_clean(check_laziness(TinyCubeSphere(2), TinyCubeSphere(8)))
 end
@@ -183,8 +184,9 @@ end
     # the stateful extent sweep allocates by design: a failure where the
     # zero-allocation laws hold, a known-broken law where they do not
     rep = check_grid(small; name="Stateful")
-    @test failed_families(rep) == (Conf.ZERO_ALLOC ? [:performance] : Symbol[])
-    @test any(r -> occursin("sweep over extent allocates nothing", r.law) && r.status === (Conf.ZERO_ALLOC ? :fail : :broken), rep.results)
+    @test failed_families(rep) == (GridInterfaceConformance.ZERO_ALLOC ? [:performance] : Symbol[])
+    alloc_status = GridInterfaceConformance.ZERO_ALLOC ? :fail : :broken
+    @test any(r -> occursin("sweep over extent allocates nothing", r.law) && r.status === alloc_status, rep.results)
     # the law each one trips, by name
     @test any(l -> occursin("symmetry", l), failed_laws(check_grid(BrokenNeighbors(TinyPlanar(4, 3)))))
     @test any(l -> occursin("leaves emit exactly 1:ncells once", l), failed_laws(check_grid(BrokenTree(TinyPlanar(4, 3)))))
@@ -208,11 +210,11 @@ end
 @testset "open-fan winding" begin
     # an open fan sweeps CCW by less than a turn, wherever the azimuth branch cut falls
     pole = deg2rad.(-35.0:10.0:35.0)
-    @test Conf.is_ccw_open_sequence(pole) && !Conf.is_ccw_open_sequence(reverse(pole))
+    @test GridInterfaceConformance.is_ccw_open_sequence(pole) && !GridInterfaceConformance.is_ccw_open_sequence(reverse(pole))
     cut = deg2rad.([170.0, 179.0, -179.0, -170.0])
-    @test Conf.is_ccw_open_sequence(cut) && !Conf.is_ccw_open_sequence(reverse(cut))
-    @test !Conf.is_ccw_open_sequence(deg2rad.([0.0, 120.0, 240.0, 350.0, 10.0]))   # a full turn
-    @test !Conf.is_ccw_open_sequence(deg2rad.([0.0, 10.0, 10.0]))                   # a repeated azimuth
+    @test GridInterfaceConformance.is_ccw_open_sequence(cut) && !GridInterfaceConformance.is_ccw_open_sequence(reverse(cut))
+    @test !GridInterfaceConformance.is_ccw_open_sequence(deg2rad.([0.0, 120.0, 240.0, 350.0, 10.0]))   # a full turn
+    @test !GridInterfaceConformance.is_ccw_open_sequence(deg2rad.([0.0, 10.0, 10.0]))                   # a repeated azimuth
 end
 
 @testset "has_nonfallback_method" begin
@@ -231,7 +233,7 @@ end
     @test !has_nonfallback_method(cellat, 1, (0.5, 0.5))                           # no subject
     @test :cell_area in fallback_verbs(TinyPlanar(2, 2)) && !(:cell_area in fallback_verbs(ids))
     # a package's own contract types join through `issubject`
-    @test !Conf.issubject(1) && Conf.issubject(ids)
+    @test !GridInterfaceConformance.issubject(1) && GridInterfaceConformance.issubject(ids)
 end
 
 @testset "seeded sampling reproduces" begin
@@ -240,12 +242,13 @@ end
     @test [(r.law, r.status) for r in a.results] == [(r.law, r.status) for r in b.results]
     @test a.seed == DEFAULT_SEED
     @test occursin("(seed $(DEFAULT_SEED))", sprint(print_report, a))
-    c = check_grid(MinLonLat(36, 18); nsamples=16, rng=Conf.Random.MersenneTwister(7))
+    c = check_grid(MinLonLat(36, 18); nsamples=16, rng=GridInterfaceConformance.Random.MersenneTwister(7))
     @test c.seed === nothing && !occursin("seed", first(split(sprint(print_report, c), '\n')))
-    @test Conf.sample_indices(Conf._default_rng(), 1000, 10) == Conf.sample_indices(Conf._default_rng(), 1000, 10)
-    s = Conf.sample_indices(Conf._default_rng(), 1000, 10)
+    @test GridInterfaceConformance.sample_indices(GridInterfaceConformance._default_rng(), 1000, 10) ==
+          GridInterfaceConformance.sample_indices(GridInterfaceConformance._default_rng(), 1000, 10)
+    s = GridInterfaceConformance.sample_indices(GridInterfaceConformance._default_rng(), 1000, 10)
     @test issorted(s) && allunique(s) && 1 in s && 1000 in s && length(s) <= 10
-    @test Conf.sample_indices(Conf._default_rng(), 5, 10) == 1:5
+    @test GridInterfaceConformance.sample_indices(GridInterfaceConformance._default_rng(), 5, 10) == 1:5
 end
 
 end

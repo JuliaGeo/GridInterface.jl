@@ -8,6 +8,8 @@ CurrentModule = GridInterface
 Neighbors
 ```
 
+`neighbors(grid, i)` answers local indices of member cells. A third argument selects another form: an integer `k` for the disc of radius `k`, or a selector instance, [`LocalIndex`](@ref)`()`, [`GlobalIndex`](@ref)`()` or [`CellID`](@ref)`{T}()`, for every neighbour slot as a local index, a complete-grid index or an id of type `T` ([Selectors](@ref)).
+
 
 ```@docs
 Connectivity
@@ -18,7 +20,7 @@ CounterClockwise
 Clockwise
 CustomOrder
 Unordered
-neighbors_are_analytic
+has_analytic_neighbors
 maxneighbors
 maxring
 winding
@@ -27,5 +29,4 @@ ring
 halo
 border
 interior
-Neighbors.uses_neighbor_fallback
 ```

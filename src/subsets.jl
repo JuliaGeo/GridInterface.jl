@@ -52,8 +52,8 @@ parentindices(s::Subset) = s.cells   # the generic, for provider subsets, is in 
 
 gridrelation(::Subset) = ParentGrid()
 GOC.best_manifold(s::Subset) = best_manifold(s.parent)
-for f in (:cellshape, :tessellation, :location_is_analytic,
-          :neighbors_are_analytic, :cellidtypes, :edgekind, :cell_geometry_is_expensive)
+for f in (:cellshape, :tessellation, :has_analytic_location,
+          :has_analytic_neighbors, :cellidtypes, :edgekind, :has_expensive_cell_geometry)
     @eval $f(s::Subset) = $f(s.parent)
 end
 # one method per core hint as well, so these beat the core's `(Any, Balanced)` forms
@@ -95,7 +95,7 @@ end
 globalindex(s::Subset, c) = localindex(s, c) === nothing ? nothing : globalindex(s.parent, c)
 
 # A subset already stores its parent indices: no id round trip, no `Nothing`.
-_toglobal(::ParentGrid, s::Subset, i) = toindex(s.parent, _ppos(s, i), Index(Global()))
+_toglobal(::ParentGrid, s::Subset, i) = _resolve(s.parent, _ppos(s, i), GlobalIndex())
 
 for f in (:cell_boundary, :cell_geometry, :cell_centroid, :cell_area, :cell_extent, :cell_corners)
     @eval $f(s::Subset, i::Integer) = $f(s.parent, _ppos(s, i))
@@ -164,8 +164,9 @@ function treeify(s::Subset, n::Integer)
 end
 
 # ---------------------------------------------------------------------------
-# Neighbours of a subset: clipped forms (local indices) and unclipped Index
-# forms; the region verbs on the parent and the subset's parent indices.
+# Neighbours of a subset: clipped forms (local indices) and unclipped selector
+# forms (`LocalIndex()`, `GlobalIndex()`, `CellID{T}()`); the region verbs on the parent
+# and the subset's parent indices.
 # ---------------------------------------------------------------------------
 
 # parent's neighbours of member i, mapped to local indices (OUTSIDE for non-members)
@@ -177,11 +178,11 @@ neighbors(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()
     Unsentinel(_local_slots(s, neighbors(s.parent, _ppos(s, i), k; connectivity)))
 ring(s::Subset, i::Integer, k::Integer; connectivity::Connectivity=Vertex()) =
     k == 0 ? Int[Int(i)] : collect(Int, Unsentinel(_local_slots(s, ring(s.parent, _ppos(s, i), k; connectivity))))
-neighbors(s::Subset, i::Integer, ::Index{Local}; connectivity::Connectivity=Vertex()) =
+neighbors(s::Subset, i::Integer, ::LocalIndex; connectivity::Connectivity=Vertex()) =
     _local_slots(s, neighbors(s.parent, _ppos(s, i); connectivity))
-neighbors(s::Subset, i::Integer, sel::Index{Global}; connectivity::Connectivity=Vertex()) =
+neighbors(s::Subset, i::Integer, sel::GlobalIndex; connectivity::Connectivity=Vertex()) =
     neighbors(s.parent, _ppos(s, i), sel; connectivity)
-neighbors(s::Subset, i::Integer, sel::Index{Type{T}}; connectivity::Connectivity=Vertex()) where {T} =
+neighbors(s::Subset, i::Integer, sel::CellID; connectivity::Connectivity=Vertex()) =
     neighbors(s.parent, _ppos(s, i), sel; connectivity)
 maxneighbors(s::Subset, c::Connectivity) = maxneighbors(s.parent, c)
 maxring(s::Subset, k::Integer, c::Connectivity=Vertex()) = maxring(s.parent, k, c)

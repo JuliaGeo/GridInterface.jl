@@ -21,7 +21,7 @@ function check_laziness(small, large; name::AbstractString="$(nameof(typeof(smal
     return rep
 end
 
-_treekey(t) = (typeof(t), GrI.split_weight(t))
+_treekey(t) = (typeof(t), GridInterface.split_weight(t))
 # a middle index: the last one is a polar cell on lon/lat grids, whose
 # neighbourhood is legitimately proportional to the resolution
 _mid(g) = (ncells(g) + 1) ÷ 2
@@ -39,8 +39,8 @@ function check_laziness!(rep, small, large; measure_trees::Bool=true)
         "cell_extent" => g -> cell_extent(g, _mid(g)),
         "cell_area" => g -> cell_area(g, _mid(g)),
         "cell_boundary" => g -> collect(_cellpts(g, _mid(g))),
-        "chunks" => g -> (c = GrI.chunks(g); c === nothing ? nothing : length(c)),
-        "subset" => g -> ncells(GrI.subset(g, [1, ncells(g)])),
+        "chunks" => g -> (c = GridInterface.chunks(g); c === nothing ? nothing : length(c)),
+        "subset" => g -> ncells(GridInterface.subset(g, [1, ncells(g)])),
     ]
     # The R-tree fallback is O(ncells) by contract, and so is a tree the caller
     # declares O(ncells) to build (`measure_trees = false`); a grid with its own
@@ -52,9 +52,9 @@ function check_laziness!(rep, small, large; measure_trees::Bool=true)
         info!(rep, F, "laziness: treeify", "the grid's tree is O(ncells) to build by design (measure_trees = false); not measured")
     else
         push!(verbs, "treeify" => g -> _treekey(treeify(g)),
-            "treeify ForSweeps" => g -> _treekey(treeify(g; leaf_capacity=GrI.ForSweeps())),
-            "treeify ForQueries" => g -> _treekey(treeify(g; leaf_capacity=GrI.ForQueries())),
-            "grid_extent" => g -> GrI.grid_extent(g),
+            "treeify ForSweeps" => g -> _treekey(treeify(g; leaf_capacity=GridInterface.ForSweeps())),
+            "treeify ForQueries" => g -> _treekey(treeify(g; leaf_capacity=GridInterface.ForQueries())),
+            "grid_extent" => g -> GridInterface.grid_extent(g),
             "subtree" => g -> _treekey(subtree(g, [1, ncells(g)])))
     end
     if :neighbors in fb
@@ -62,11 +62,12 @@ function check_laziness!(rep, small, large; measure_trees::Bool=true)
     else
         push!(verbs, "neighbors" => g -> collect(neighbors(g, _mid(g))))
     end
-    if GrI.location_is_analytic(small)
+    if GridInterface.has_analytic_location(small)
         push!(verbs, "cellat" => g -> cellat(g, _midpt(g)))
     else
         # the caller's tree, built outside the measured call
-        ws, wl = GrI.GridAndTree(small; leaf_capacity=GrI.ForQueries()), GrI.GridAndTree(large; leaf_capacity=GrI.ForQueries())
+        ws, wl = GridInterface.GridAndTree(small; leaf_capacity=GridInterface.ForQueries()),
+            GridInterface.GridAndTree(large; leaf_capacity=GridInterface.ForQueries())
         push!(verbs, "cellat through GridAndTree" => g -> cellat(g === small ? ws : wl, _midpt(g)))
     end
     for (vname, f) in verbs

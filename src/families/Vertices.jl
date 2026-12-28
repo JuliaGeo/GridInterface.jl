@@ -14,13 +14,13 @@ import ..GridInterface: AbstractGrid, AbstractWrappedGrid, FuncVec, GOC, MappedV
 import ..Indices: OUTSIDE
 import ..Geometry: CellShape, SimpleCells, SingleRing, Tessellating, Tessellation, _coords, _near,
     cell_boundary, cell_centroid, cell_contains, cell_corners, cellshape, isglobal, tessellation
-import ..Location: cellat, location_is_analytic
+import ..Location: cellat, has_analytic_location
 import ..Neighbors: neighbors
 
 include("../dual.jl")
 
 export Conformity, Conforming, NonConforming, conformity
-export VertexKey, vertices_are_analytic, vertex_numbering_is_analytic
+export VertexKey, has_analytic_vertices, has_analytic_vertex_numbering
 export nvertices, cell_vertices, vertex_cells, vertex_point, vertex_isopen, vertex_key, vertex_index,
     cell_vertex_keys, vertexat
 export DualGrid, dual, dual_ring_cells, GridAndVertices

@@ -10,13 +10,13 @@ module Neighbors
 
 import ..GridInterface: Complement, MappedVec, _merge, best_manifold, fallback_neighbors,
     forward_wrapped!, ncells
-import ..Indices: Global, GridRelation, Index, Local, NoParent, OUTSIDE, ParentGrid, cell_id,
-    gridrelation, localindex, parentindices, toindex
+import ..Indices: CellID, GlobalIndex, GridRelation, LocalIndex, NoParent, OUTSIDE, ParentGrid, cell_id,
+    _declares, _throw_bare_selector, _throw_scheme, gridrelation, localindex, parentindices, _resolve
 import ..Geometry: CellShape, Polygonal, SingleRing, Tessellating, cellshape, tessellation
 
 include("../neighbors.jl")
 
-export Connectivity, Edge, Vertex, neighbors, ring, maxneighbors, maxring, winding, neighbors_are_analytic
+export Connectivity, Edge, Vertex, neighbors, ring, maxneighbors, maxring, winding, has_analytic_neighbors
 export Winding, CounterClockwise, Clockwise, CustomOrder, Unordered
 export halo, border, interior
 

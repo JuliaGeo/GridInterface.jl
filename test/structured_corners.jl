@@ -1,7 +1,7 @@
 module CornersRegression
 using Test
-import GridInterface as GrI
-import GridInterface.Structured as S
+import GridInterface
+import GridInterface.Structured
 using GeometryOps.UnitSpherical: UnitSphericalPoint
 
 @testset "Corners preserve side identities and winding through degeneracies" begin
@@ -20,7 +20,7 @@ using GeometryOps.UnitSpherical: UnitSphericalPoint
         (((0.,0.),(.75e-12,0.),(1.5e-12,0.),(2.25e-12,0.)), (4,0,0,0), [(2.25e-12,0.)]),
     )
     for (points, sides, expected) in cases
-        r = S.Corners(points)
+        r = Structured.Corners(points)
         @test r.pts === points
         @test r.sides == sides
         @test length(r) == length(expected)
@@ -32,7 +32,7 @@ using GeometryOps.UnitSpherical: UnitSphericalPoint
     pole = UnitSphericalPoint(0.,0.,-1.)
     east = UnitSphericalPoint(1.,0.,0.)
     north = UnitSphericalPoint(0.,1.,0.)
-    r = S.Corners((pole,pole,east,north))
+    r = Structured.Corners((pole,pole,east,north))
     @test r.sides == (2,3,4,0)
     @test collect(r) == [pole,east,north]
 end

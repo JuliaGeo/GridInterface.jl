@@ -70,6 +70,9 @@ import GeometryOpsCore as GOC
 import GeometryOpsCore: Manifold, Planar, Spherical, best_manifold
 import Extents
 import GeoInterface as GI
+# The spatial predicate types of `query` (`Intersects`, `Within`, ...): DE9IM.jl's,
+# re-exported by the `Location` family.
+import DE9IM
 # Small answers (neighbour rings, vertex fans, the corners of a cell with a
 # bounded vertex count) are `SmallVector{N,T}`: capacity N, a runtime length,
 # no heap storage. Available here so providers need no separate dependency.

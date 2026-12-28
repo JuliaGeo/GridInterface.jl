@@ -235,7 +235,7 @@ _cell_geometry(::SingleRing, grid, i) = ring_polygon(cell_boundary(grid, i))
 _cell_geometry(::CellShape, grid, i) = _missing_geometry(grid)
 
 """
-    cell_geometry_is_expensive(grid) -> Bool
+    has_expensive_cell_geometry(grid) -> Bool
 
 Hint: whether [`cell_geometry`](@ref)/[`cell_boundary`](@ref) computes (a
 densified chart boundary, a projection) rather than reads. A consumer that
@@ -243,7 +243,7 @@ visits a cell's polygon many times (per chunk pair) memoises it when this is
 `true`. Default `false`. (Extents have no grid-level counterpart: a tree
 declares the cost of its node extents with `STI.node_extent_is_expensive`.)
 """
-cell_geometry_is_expensive(grid) = false
+has_expensive_cell_geometry(grid) = false
 
 """
     cell_centroid(grid, i)
@@ -350,7 +350,7 @@ cell_contains(grid, i::Integer, p) =
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
 forward_wrapped!(@__MODULE__, :geometry,
     (:cellshape, ()), (:edgekind, ()), (:tessellation, ()), (:isglobal, ()),
-    (:cellsize, ()), (:cell_geometry_is_expensive, ()),
+    (:cellsize, ()), (:has_expensive_cell_geometry, ()),
     (:cell_boundary, (Integer,)), (:cell_geometry, (Integer,)), (:cell_corners, (Integer,)),
     (:cell_centroid, (Integer,)), (:cell_area, (Integer,)), (:cell_extent, (Integer,)),
     (:cell_contains, (Integer, Any)))

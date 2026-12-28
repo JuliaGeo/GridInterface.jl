@@ -22,11 +22,11 @@ needs a tree asks `treeify` per call; only a `GridAndTree` returns a stored tree
 """
 module GridInterfaceGeometryOpsExt
 
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cellshape, cell_boundary, cell_geometry, cell_extent, cell_corners,
     cell_centroid, treeify, ForQueries, SingleRing, ConvexCells, GeneralCells, Edge, Vertex, Connectivity,
     check_point, check_extent, check_ring
-const STI = GrI.STI
+const STI = GridInterface.STI
 import GeometryOps as GO
 import GeometryOps: FlexibleRTrees
 using GeometryOps.UnitSpherical: UnitSphericalPoint, SphericalCap, spherical_distance
@@ -56,7 +56,7 @@ import GeoInterface as GI
 # all points of a cell, unclosed ring when SingleRing; type-checked on the sphere
 _cellpoints(grid, i) = check_ring(GOC.best_manifold(grid), _cellpoints(cellshape(grid), grid, i))
 _cellpoints(::SingleRing, grid, i) = cell_boundary(grid, i)
-_cellpoints(::GrI.CellShape, grid, i) = collect(GI.getpoint(cell_geometry(grid, i)))
+_cellpoints(::GridInterface.CellShape, grid, i) = collect(GI.getpoint(cell_geometry(grid, i)))
 
 const CAP_SLACK = 1.0001
 _full_cap() = SphericalCap(UnitSphericalPoint(0.0, 0.0, 1.0), Float64(π))
@@ -89,24 +89,24 @@ function points_box(pts)
 end
 
 # --- centroid, area, extent -------------------------------------------------
-GrI.fallback_extent(::Planar, grid, i) = _planar_extent(cellshape(grid), grid, i)
+GridInterface.fallback_extent(::Planar, grid, i) = _planar_extent(cellshape(grid), grid, i)
 _planar_extent(::SingleRing, grid, i) = points_box(_cellpoints(grid, i))
-function _planar_extent(::GrI.CellShape, grid, i)
+function _planar_extent(::GridInterface.CellShape, grid, i)
     # Bounds need one pass; retain checked materialization for curved grids.
-    pts = GrI.iscurved(GOC.best_manifold(grid)) ? _cellpoints(grid, i) : GI.getpoint(cell_geometry(grid, i))
+    pts = GridInterface.iscurved(GOC.best_manifold(grid)) ? _cellpoints(grid, i) : GI.getpoint(cell_geometry(grid, i))
     return points_box(pts)
 end
-GrI.fallback_extent(::Spherical, grid, i) = points_cap(_cellpoints(grid, i))
+GridInterface.fallback_extent(::Spherical, grid, i) = points_cap(_cellpoints(grid, i))
 
 # The area centroid when it lies in the cell; otherwise (holes, multipolygons,
 # strongly concave rings) a point on the surface: the midpoint of the widest
 # interior span of a horizontal scanline through the largest part.
-function GrI.fallback_centroid(m::Planar, grid, i)
+function GridInterface.fallback_centroid(m::Planar, grid, i)
     g = cell_geometry(grid, i)
     c = GO.centroid(g)
     p = (Float64(GI.x(c)), Float64(GI.y(c)))
     cellshape(grid) isa ConvexCells && return p
-    GrI.fallback_contains(m, grid, i, p) && return p
+    GridInterface.fallback_contains(m, grid, i, p) && return p
     return _point_on_surface(g)
 end
 
@@ -132,7 +132,7 @@ function _point_on_surface(g)
     end
     return ((xs[best] + xs[best+1]) / 2, y)
 end
-function GrI.fallback_centroid(::Spherical, grid, i)
+function GridInterface.fallback_centroid(::Spherical, grid, i)
     s = (0.0, 0.0, 0.0)
     for p in _cellpoints(grid, i)
         s = _add(s, _v(p))
@@ -140,9 +140,10 @@ function GrI.fallback_centroid(::Spherical, grid, i)
     return _usp(_normalize(s))
 end
 
-function GrI.fallback_area(m::Manifold, grid, i)
+function GridInterface.fallback_area(m::Manifold, grid, i)
     g = cell_geometry(grid, i)
-    GrI.iscurved(m) && (GI.trait(g) isa GI.PolygonTrait ? check_point(m, GI.getpoint(GI.getexterior(g), 1)) : nothing)
+    GridInterface.iscurved(m) &&
+        (GI.trait(g) isa GI.PolygonTrait ? check_point(m, GI.getpoint(GI.getexterior(g), 1)) : nothing)
     return GO.area(m, g)
 end
 
@@ -212,15 +213,15 @@ end
     return abs(_dot(nab, p)) <= tol * nn && _dot(_cross(a, p), nab) >= -tol * nn && _dot(_cross(p, b), nab) >= -tol * nn
 end
 
-GrI.fallback_ring_contains(::Planar, ring, p) = _in_ring_planar(ring, _xy(p))
-GrI.fallback_ring_contains(::Spherical, ring, p) = _winding_sphere(ring, _v(p))
+GridInterface.fallback_ring_contains(::Planar, ring, p) = _in_ring_planar(ring, _xy(p))
+GridInterface.fallback_ring_contains(::Spherical, ring, p) = _winding_sphere(ring, _v(p))
 
-function GrI.fallback_contains(::Planar, grid, i, p)
+function GridInterface.fallback_contains(::Planar, grid, i, p)
     q = _xy(p)
     cellshape(grid) isa SingleRing && return _in_ring_planar(cell_boundary(grid, i), q)
     return _in_polys(Planar(), _polys(Planar(), cell_geometry(grid, i)), q)
 end
-function GrI.fallback_contains(m::Spherical, grid, i, p)
+function GridInterface.fallback_contains(m::Spherical, grid, i, p)
     q = _v(p)
     sh = cellshape(grid)
     sh isa ConvexCells && return _in_convex_sphere(check_ring(m, cell_boundary(grid, i)), q)
@@ -238,7 +239,7 @@ _ringtype(::Spherical) = Ring3
 function _unclosed(m, pts)
     r = _ringtype(m)(undef, 0)
     for p in pts
-        GrI.iscurved(m) && check_point(m, p)
+        GridInterface.iscurved(m) && check_point(m, p)
         push!(r, _c(m, p))
     end
     length(r) > 1 && r[1] == r[end] && pop!(r)
@@ -353,12 +354,12 @@ _ll(x, y) = GO.UnitSphereFromGeographic()((Float64(x), Float64(y)))
 _regionpolys(m, ext::Extents.Extent) = [[_box_ring(m, ext)]]
 _regionpolys(m, g) = _polys(m, g)
 
-GrI.fallback_region_extent(::Planar, g) = points_box(_allpts(_polys(Planar(), g)))
-GrI.fallback_region_extent(m::Spherical, g) = points_cap(_allpts(_polys(m, g)))
+GridInterface.fallback_region_extent(::Planar, g) = points_box(_allpts(_polys(Planar(), g)))
+GridInterface.fallback_region_extent(m::Spherical, g) = points_cap(_allpts(_polys(m, g)))
 
 # A lon/lat box as a covering cap: centre at the mean of its densified boundary,
 # radius the largest boundary distance plus half the sample spacing.
-function GrI.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})
+function GridInterface.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})
     (x0, x1), (y0, y1) = ext.X, ext.Y
     n = 32
     pts = UnitSphericalPoint{Float64}[]
@@ -381,7 +382,7 @@ function GrI.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})
 end
 
 # --- queries ------------------------------------------------------------------
-_candidates(m, grid, region) = _candidates_in(m, _query_tree(grid), GrI.query_region(m, region))
+_candidates(m, grid, region) = _candidates_in(m, _query_tree(grid), GridInterface.query_region(m, region))
 function _candidates_in(m, tree, q)
     out = Int[]
     STI.depth_first_search(e -> _ext_intersects(e, q), tree) do i
@@ -392,12 +393,37 @@ function _candidates_in(m, tree, q)
 end
 @inline _ext_intersects(e, q) = Extents.intersects(e, q)
 
-function GrI.fallback_query(m::Manifold, grid, pred::GrI.QueryPredicate)
-    r = pred.region
-    r isa SphericalCap && m isa Spherical && return _query_cap(m, grid, pred)
+# The predicates the candidates-then-exact-test machinery answers. A cell and a
+# region are both areas, so `Within` and `CoveredBy` select the same cells, and
+# so do `Contains` and `Covers`.
+const _Inside = Union{GridInterface.Within,GridInterface.CoveredBy}
+const _Holding = Union{GridInterface.Contains,GridInterface.Covers}
+const _Answered = Union{GridInterface.Intersects,GridInterface.Disjoint,_Inside,_Holding,GridInterface.CentroidIn}
+
+# The region a predicate wraps, after refusing what the generic query cannot answer.
+function _checked_region(pred)
+    name = nameof(typeof(pred))
+    pred isa _Answered || throw(ArgumentError(
+        "query: the generic query answers Intersects, Disjoint, Within, CoveredBy, Contains, " *
+        "Covers and CentroidIn; it has no test for $name."))
+    pred isa GridInterface.DE9IMPredicate && !isempty(GridInterface.DE9IM.keywords(pred)) &&
+        throw(ArgumentError("query: the generic query takes no keyword arguments in a predicate; " *
+            "got $name(region; $(join(keys(GridInterface.DE9IM.keywords(pred)), ", ")))."))
+    r = parent(pred)
+    r === nothing && throw(ArgumentError("query: $name needs a region; write `$name(region)`."))
+    return r
+end
+
+function GridInterface.fallback_query(m::Manifold, grid, pred::GridInterface.QueryPredicate)
+    r = _checked_region(pred)
+    # the cells that do not intersect the region: the complement, still ascending
+    pred isa GridInterface.Disjoint && return collect(GridInterface.Complement(ncells(grid),
+        GridInterface.fallback_query(m, grid, GridInterface.Intersects(r))))
+    r isa SphericalCap && m isa Spherical && return _query_cap(m, grid, pred, r)
     R = _regionpolys(m, r)
     cands = _candidates(m, grid, r)
-    m isa Spherical && !(pred isa GrI.CentroidIn) && return filter!(i -> _test_banded(m, grid, i, pred, R), cands)
+    m isa Spherical && !(pred isa GridInterface.CentroidIn) &&
+        return filter!(i -> _test_banded(m, grid, i, pred, R), cands)
     return filter!(i -> _test(m, grid, i, pred, R), cands)
 end
 # A cell whose extent cap stays clear of the region's boundary is wholly inside
@@ -410,36 +436,35 @@ function _test_banded(m, grid, i, pred, R)
         clear = all(poly -> all(ring -> _ring_mindist(ring, c) > rad, poly), R)
         if clear
             inside = _in_polys(m, R, c)
-            pred isa GrI.Contains && return false       # a region clear of the cell's cap cannot lie in the cell
+            pred isa _Holding && return false       # a region clear of the cell's cap cannot lie in the cell
             return inside
         end
     end
     return _test(m, grid, i, pred, R)
 end
-_test(m, grid, i, ::GrI.CentroidIn, R) = _in_polys(m, R, _c(m, cell_centroid(grid, i)))
-function _test(m, grid, i, ::GrI.Intersects, R)
+_test(m, grid, i, ::GridInterface.CentroidIn, R) = _in_polys(m, R, _c(m, cell_centroid(grid, i)))
+function _test(m, grid, i, ::GridInterface.Intersects, R)
     _in_polys(m, R, _c(m, cell_centroid(grid, i))) && return true
     return _intersects(m, _cellpolys(m, grid, i), R)
 end
-_test(m, grid, i, ::GrI.Within, R) = _within(m, _cellpolys(m, grid, i), R)
-_test(m, grid, i, ::GrI.Contains, R) = _within(m, R, _cellpolys(m, grid, i))
+_test(m, grid, i, ::_Inside, R) = _within(m, _cellpolys(m, grid, i), R)
+_test(m, grid, i, ::_Holding, R) = _within(m, R, _cellpolys(m, grid, i))
 
 # A spherical cap region: distances, exact for geodesic edges (caps ≤ hemisphere are convex).
-function _query_cap(m, grid, pred)
-    cap = pred.region
+function _query_cap(m, grid, pred, cap)
     c = _v(cap.point); r = Float64(cap.radius)
     cands = _candidates_in(m, _query_tree(grid), cap)
     return filter!(cands) do i
-        if pred isa GrI.CentroidIn
+        if pred isa GridInterface.CentroidIn
             return _angle(c, _v(cell_centroid(grid, i))) <= r
         end
         P = _cellpolys(m, grid, i)
-        if pred isa GrI.Within
+        if pred isa _Inside
             return all(q -> _angle(c, q) <= r, _allpts(P))
-        elseif pred isa GrI.Intersects
+        elseif pred isa GridInterface.Intersects
             _in_polys(m, P, c) && return true
             return any(poly -> any(ring -> _ring_mindist(ring, c) <= r, poly), P)
-        else    # Contains: the cap lies in the cell
+        else    # Contains, Covers: the cap lies in the cell
             _in_polys(m, P, c) || return false
             return all(poly -> all(ring -> _ring_mindist(ring, c) >= r, poly), P)
         end
@@ -469,7 +494,7 @@ end
 # --- point extents ----------------------------------------------------------
 _point_extent(::Planar, p) = (q = _xy(p); Extents.Extent(X=(q[1], q[1]), Y=(q[2], q[2])))
 _point_extent(::Spherical, p) = SphericalCap(_usp(_v(p)), 0.0)
-GrI.fallback_point_extent(m::Manifold, p) = _point_extent(m, p)
+GridInterface.fallback_point_extent(m::Manifold, p) = _point_extent(m, p)
 
 # --- R-tree fallback --------------------------------------------------------
 _box(::Planar, e::Extents.Extent) = e
@@ -483,8 +508,8 @@ function _rtree(m, grid, cells, n)
     return FlexibleRTrees.RTree(FlexibleRTrees.STR(), Base.OneTo(ncells(grid));
         extents=exts, indices=collect(Int, cells), nodecapacity=max(Int(n), 2))
 end
-GrI.fallback_treeify(m::Manifold, grid, n) = _rtree(m, grid, 1:ncells(grid), n)
-GrI.fallback_subtree(m::Manifold, grid, cells, n) = _rtree(m, grid, cells, n)
+GridInterface.fallback_treeify(m::Manifold, grid, n) = _rtree(m, grid, 1:ncells(grid), n)
+GridInterface.fallback_subtree(m::Manifold, grid, cells, n) = _rtree(m, grid, cells, n)
 # `split_weight` and `subtree_indices` of the R-tree are GeometryOps' own methods.
 
 # The tree a per-call fallback descends: the finest one the grid has in O(1),
@@ -493,24 +518,24 @@ GrI.fallback_subtree(m::Manifold, grid, cells, n) = _rtree(m, grid, cells, n)
 _query_tree(grid) = treeify(grid; leaf_capacity=ForQueries())
 
 # --- point location (function barriers around the tree) ----------------------
-GrI.fallback_cellat(m::Manifold, grid, p) = _cellat_in(m, grid, _query_tree(grid), p)
+GridInterface.fallback_cellat(m::Manifold, grid, p) = _cellat_in(m, grid, _query_tree(grid), p)
 function _cellat_in(m, grid, tree, p)
     q = _point_extent(m, p)
     best = Ref(typemax(Int))
     STI.depth_first_search(e -> _ext_intersects(e, q), tree) do i
-        if i < best[] && GrI.cell_contains(grid, i, p)
+        if i < best[] && GridInterface.cell_contains(grid, i, p)
             best[] = i
         end
         nothing
     end
     return best[] == typemax(Int) ? nothing : best[]
 end
-GrI.fallback_cellsat(m::Manifold, grid, p) = _cellsat_in(m, grid, _query_tree(grid), p)
+GridInterface.fallback_cellsat(m::Manifold, grid, p) = _cellsat_in(m, grid, _query_tree(grid), p)
 function _cellsat_in(m, grid, tree, p)
     q = _point_extent(m, p)
     out = Int[]
     STI.depth_first_search(e -> _ext_intersects(e, q), tree) do i
-        GrI.cell_contains(grid, i, p) && push!(out, i)
+        GridInterface.cell_contains(grid, i, p) && push!(out, i)
         nothing
     end
     return sort!(out)
@@ -581,7 +606,7 @@ end
 _mid(::Planar, a, b) = ((_xy(a)[1] + _xy(b)[1]) / 2, (_xy(a)[2] + _xy(b)[2]) / 2)
 _mid(::Spherical, a, b) = _normalize(_add(_v(a), _v(b)))
 
-GrI.fallback_neighbors(m::Manifold, grid, i, conn::Connectivity) =
+GridInterface.fallback_neighbors(m::Manifold, grid, i, conn::Connectivity) =
     _neighbors_in(m, grid, _query_tree(grid), i, conn, cellshape(grid))
 
 function _neighbors_in(m, grid, tree, i, conn, ::SingleRing)
@@ -681,7 +706,7 @@ function _shared_mid(m, rb, par, n, rj, tol)
     return mod((lo + hi) / 2, n)
 end
 # general cells: "touching" (shared boundary or overlapping area); unordered
-function _neighbors_in(m, grid, tree, i, conn, ::GrI.CellShape)
+function _neighbors_in(m, grid, tree, i, conn, ::GridInterface.CellShape)
     A = _cellpolys(m, grid, i)
     ext = cell_extent(grid, i)
     out = Int[]
@@ -697,14 +722,14 @@ end
 _qkey(::Planar, p, q) = (round(Int, GI.x(p) / q), round(Int, GI.y(p) / q), 0)
 _qkey(::Spherical, p, q) = (v = _v(p); (round(Int, v[1] / q), round(Int, v[2] / q), round(Int, v[3] / q)))
 
-function GrI.fallback_vertex_table(m::Manifold, grid)
+function GridInterface.fallback_vertex_table(m::Manifold, grid)
     n = ncells(grid)
     q = 1e-9
     if m isa Planar
-        e = GrI.grid_extent(grid)
+        e = GridInterface.grid_extent(grid)
         q *= max(e.X[2] - e.X[1], e.Y[2] - e.Y[1])
     end
-    P = GrI.Vertices._pointtype(grid)
+    P = GridInterface.Vertices._pointtype(grid)
     points = P[]
     index = Dict{NTuple{3,Int},Int}()
     cell_ptr = Vector{Int}(undef, n + 1)
@@ -782,7 +807,8 @@ function GrI.fallback_vertex_table(m::Manifold, grid)
         end
         vert_ptr[v+1] = length(vert_cells) + 1
     end
-    return GrI.Vertices.VertexTable{P}(points, cell_ptr, cell_verts, cell_corner, vert_ptr, vert_cells, isopen)
+    return GridInterface.Vertices.VertexTable{P}(points, cell_ptr, cell_verts, cell_corner,
+        vert_ptr, vert_cells, isopen)
 end
 
 end

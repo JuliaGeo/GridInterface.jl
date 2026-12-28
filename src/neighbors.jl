@@ -30,13 +30,13 @@ struct CustomOrder <: Winding end
 struct Unordered <: Winding end
 
 """
-    neighbors_are_analytic(grid) -> Bool
+    has_analytic_neighbors(grid) -> Bool
 
 Cheapness trait: `true` when [`neighbors`](@ref) is answered from the grid's own
 structure. A consumer sweeping many times over a grid where this is `false`
 should precompute an adjacency once.
 """
-neighbors_are_analytic(grid) = false
+has_analytic_neighbors(grid) = false
 
 """
     maxneighbors(grid, connectivity = Vertex()) -> Union{Int,Nothing}
@@ -103,11 +103,11 @@ winding(grid, conn::Connectivity) = _default_winding(cellshape(grid), grid)
 winding(grid) = winding(grid, Vertex())
 # (on an overlapping grid "touching" includes overlaps, which have no ring order)
 _default_winding(::SingleRing, grid) =
-    uses_neighbor_fallback(grid) && tessellation(grid) isa Tessellating ? CounterClockwise() : Unordered()
+    _uses_neighbor_fallback(grid) && tessellation(grid) isa Tessellating ? CounterClockwise() : Unordered()
 _default_winding(::CellShape, grid) = Unordered()
 
 "Whether `neighbors` on this grid type resolves to the generic (geometric fallback) method."
-uses_neighbor_fallback(grid) = _uses_nbr_fb(typeof(grid))
+_uses_neighbor_fallback(grid) = _uses_nbr_fb(typeof(grid))
 function _uses_nbr_fb(G)
     m = which(neighbors, Tuple{G,Int})
     return Base.unwrap_unionall(m.sig).parameters[2] === Any
@@ -116,7 +116,9 @@ end
 """
     neighbors(grid, i; connectivity = Vertex()) -> AbstractVector{Int}
     neighbors(grid, i, k::Integer; connectivity = Vertex())        # the disc
-    neighbors(grid, i, sel::Index; connectivity = Vertex())        # in an index space
+    neighbors(grid, i, LocalIndex(); connectivity = Vertex())      # as local indices
+    neighbors(grid, i, GlobalIndex(); connectivity = Vertex())     # as complete-grid indices
+    neighbors(grid, i, CellID{T}(); connectivity = Vertex())       # as ids of type T
 
 Indices of the cells sharing an edge (`Edge()`) or at least a vertex
 (`Vertex()`) with cell `i`, excluding `i`. The disc form returns every cell
@@ -127,9 +129,13 @@ CCW); on `GeneralCells` grids, cells **touching** cell `i` (sharing boundary
 or overlapping in area), `Unordered`, and `Edge`/`Vertex` coincide.
 
 On a [`Subset`](@ref GridInterface.Subsets.Subset) the plain and disc forms are **clipped** (local indices
-of members only; distance measured in the parent); the [`Index`](@ref) forms are
-**unclipped** (every parent slot, `Index(Local())` with [`OUTSIDE`](@ref) for
-non-members, `Index(Global())` as complete-grid indices).
+of members only; distance measured in the parent); the selector forms are
+**unclipped** (every parent slot: [`LocalIndex`](@ref) with
+[`OUTSIDE`](@ref) for non-members, [`GlobalIndex`](@ref) as complete-grid
+indices, [`CellID{T}`](@ref CellID) as ids of type `T`). `T` is one of
+[`cellidtypes`](@ref); any other type throws an `ArgumentError` naming them.
+A selector is an instance: a bare type (`LocalIndex`, an id type) is refused
+with an `ArgumentError` naming the instance spelling.
 """
 neighbors(grid, i::Integer; connectivity::Connectivity=Vertex()) =
     _neighbors(cellshape(grid), grid, Int(i), connectivity)
@@ -157,9 +163,10 @@ function _disc(grid, i, k, conn)
     return out
 end
 
-# Index forms. Complete grids: every space is the grid's own (typed ids map
-# lazily). Provider subsets (a DGG PartialGrid): through the parent, unclipped.
-neighbors(grid, i::Integer, ::Index{Local}; connectivity::Connectivity=Vertex()) =
+# Selector forms (`LocalIndex()`, `GlobalIndex()`, `CellID{T}()`). Complete grids: every
+# space is the grid's own (typed ids map lazily). Provider subsets (a DGG
+# PartialGrid): through the parent, unclipped.
+neighbors(grid, i::Integer, ::LocalIndex; connectivity::Connectivity=Vertex()) =
     _local_nbrs(gridrelation(grid), grid, Int(i), connectivity)
 _local_nbrs(::GridRelation, grid, i, conn) = neighbors(grid, i; connectivity=conn)
 function _local_nbrs(::ParentGrid, grid, i, conn)
@@ -167,17 +174,21 @@ function _local_nbrs(::ParentGrid, grid, i, conn)
     nb = neighbors(P, localindex(P, cell_id(grid, i))::Int; connectivity=conn)
     return MappedVec(j -> something(localindex(grid, cell_id(P, j)), OUTSIDE), nb)
 end
-neighbors(grid, i::Integer, ::Index{Global}; connectivity::Connectivity=Vertex()) =
+neighbors(grid, i::Integer, ::GlobalIndex; connectivity::Connectivity=Vertex()) =
     _global_nbrs(gridrelation(grid), grid, Int(i), connectivity)
 _global_nbrs(::GridRelation, grid, i, conn) = neighbors(grid, i; connectivity=conn)
 function _global_nbrs(::ParentGrid, grid, i, conn)
     P = parent(grid)
     nb = neighbors(P, localindex(P, cell_id(grid, i))::Int; connectivity=conn)
     gridrelation(P) isa NoParent && return nb
-    return MappedVec(j -> toindex(P, j, Index(Global())), nb)
+    return MappedVec(j -> _resolve(P, j, GlobalIndex()), nb)
 end
-neighbors(grid, i::Integer, ::Index{Type{T}}; connectivity::Connectivity=Vertex()) where {T} =
-    _typed_nbrs(gridrelation(grid), grid, Int(i), T, connectivity)
+function neighbors(grid, i::Integer, ::CellID{T}; connectivity::Connectivity=Vertex()) where {T}
+    _declares(grid, T) || _throw_scheme(grid, T)   # the ids are mapped lazily: refuse up front
+    return _typed_nbrs(gridrelation(grid), grid, Int(i), T, connectivity)
+end
+# a bare type where a selector belongs
+neighbors(grid, i::Integer, T::Type; connectivity::Connectivity=Vertex()) = _throw_bare_selector(T)
 _typed_nbrs(::GridRelation, grid, i, T, conn) =
     MappedVec(j -> cell_id(grid, j, T), neighbors(grid, i; connectivity=conn))
 function _typed_nbrs(::ParentGrid, grid, i, T, conn)
@@ -279,15 +290,15 @@ _interior(::ParentGrid, grid, conn) = interior(parent(grid), parentindices(grid)
 _interior(::GridRelation, grid, conn) = Base.OneTo(ncells(grid))
 
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
-# `Index`, `Local` and `Global` are the `:indices` family's (identity.jl).
+# `LocalIndex`, `GlobalIndex` and `CellID` are the `:indices` family's (identity.jl).
 forward_wrapped!(@__MODULE__, :neighbors,
-    (:neighbors_are_analytic, ()), (:maxneighbors, ()), (:maxneighbors, (Connectivity,)),
+    (:has_analytic_neighbors, ()), (:maxneighbors, ()), (:maxneighbors, (Connectivity,)),
     (:maxneighbors, (Integer,)), (:maxneighbors, (Integer, Connectivity)),
     (:maxring, (Integer,)), (:maxring, (Integer, Connectivity)),
     (:winding, ()), (:winding, (Connectivity,)),
     (:neighbors, (Integer,)), (:neighbors, (Integer, Integer)),
-    (:neighbors, (Integer, Index{Local})), (:neighbors, (Integer, Index{Global})),
-    (:neighbors, (Integer, Index{Type{T}} where {T})),
+    (:neighbors, (Integer, LocalIndex)), (:neighbors, (Integer, GlobalIndex)),
+    (:neighbors, (Integer, CellID)),
     (:ring, (Integer, Integer)),
     (:halo, ()), (:halo, (Integer,)), (:halo, (AbstractVector{<:Integer},)),
     (:halo, (AbstractVector{<:Integer}, Integer)),

@@ -23,9 +23,23 @@ NoParent
 ParentGrid
 gridrelation
 parentindices
-Index
-Local
-Global
+```
+
+## Selectors
+
+A selector says what [`neighbors`](@ref) should return a cell's neighbours as. It is the third argument, and always an instance:
+
+```julia
+neighbors(grid, i, LocalIndex())       # Int indices in this grid, OUTSIDE for non-members
+neighbors(grid, i, GlobalIndex())      # Int indices in the complete grid
+neighbors(grid, i, CellID{T}())        # ids of type T, one of cellidtypes(grid)
+```
+
+`CellID(T)` builds `CellID{T}()` from the type. A bare type (`LocalIndex`, an id type) is refused with an `ArgumentError` that names the instance to write.
+
+```@docs
+LocalIndex
+GlobalIndex
+CellID
 OUTSIDE
-Indices.toindex
 ```

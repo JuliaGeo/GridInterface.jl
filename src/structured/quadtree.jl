@@ -191,22 +191,22 @@ Base.show(io::IO, t::FaceRootTree) = print(io, "FaceRootTree(", nfaces(t.grid), 
 # A block's span under the face numbering: one run per row when cell indices
 # ascend `i` fastest (a `LatticeBlock`, exact against a range), the local
 # numbering for a tile's own tree, unknown for any other data order.
-GrI.index_span(q::TopDownQuadtreeCursor{G,false}) where {G} =
+GridInterface.index_span(q::TopDownQuadtreeCursor{G,false}) where {G} =
     facecolumnmajor(q.grid, q.face) ?
-        GrI.LatticeBlock(faceindex(q.grid, q.face, first(q.irange), first(q.jrange)),
+        GridInterface.LatticeBlock(faceindex(q.grid, q.face, first(q.irange), first(q.jrange)),
             length(q.irange), facesize(q.grid, q.face)[1], length(q.jrange)) :
         nothing
-GrI.index_span(q::TopDownQuadtreeCursor{G,true}) where {G} =
-    GrI.LatticeBlock(_emit(q, first(q.irange), first(q.jrange)), length(q.irange), q.ni, length(q.jrange))
-GrI.index_span(t::FaceRootTree) = 1:ncells(t.grid)
+GridInterface.index_span(q::TopDownQuadtreeCursor{G,true}) where {G} =
+    GridInterface.LatticeBlock(_emit(q, first(q.irange), first(q.jrange)), length(q.irange), q.ni, length(q.jrange))
+GridInterface.index_span(t::FaceRootTree) = 1:ncells(t.grid)
 
 # A restricted leaf keeps the tuple container: members are compacted into the
 # same `NTuple`, so a masked quadtree leaf still never reaches the heap.
-function GrI.Trees._members(es::LeafEntries, cells, ::Val{L}) where {L}
+function GridInterface.Trees._members(es::LeafEntries, cells, ::Val{L}) where {L}
     out = es.e
     n = 0
     for (p, e) in es
-        k = GrI.Trees._memberindex(cells, p)
+        k = GridInterface.Trees._memberindex(cells, p)
         k == 0 && continue
         n += 1
         out = Base.setindex(out, (L ? k : p, e), n)

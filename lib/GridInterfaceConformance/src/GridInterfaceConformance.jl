@@ -31,14 +31,14 @@ module GridInterfaceConformance
 using Test
 using Printf
 import Random
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cell_id, cellidtypes, localindex, globalindex, convertid,
     cell_geometry, cell_boundary, cell_centroid, cell_area, cell_extent, cellshape, best_manifold,
     treeify, subtree, cellat, neighbors, ring, maxneighbors, winding, tessellation, conformity,
     SingleRing, ConvexCells, GeneralCells, Tessellating, Overlapping, Conforming, NonConforming,
     Edge, Vertex, CounterClockwise, Clockwise, Unordered
-const STI = GrI.STI
-const Structured = GrI.Structured
+const STI = GridInterface.STI
+const Structured = GridInterface.Structured
 import GeometryOps as GO
 using GeometryOps.UnitSpherical: UnitSphericalPoint, SphericalCap, spherical_distance
 import GeometryOpsCore as GOC

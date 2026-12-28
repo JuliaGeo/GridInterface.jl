@@ -19,15 +19,17 @@ A single-face shared-vertex provider implements three methods:
 
 ```julia
 using GridInterface
-import GridInterface.Structured as S
+import GridInterface.Structured
 import GeometryOpsCore as GOC
 
-struct SharedVertices{P<:AbstractMatrix} <: S.AbstractStructuredGrid
+# Works on any manifold: the points are in that manifold's coordinates.
+struct SharedVertices{M<:GOC.Manifold,P<:AbstractMatrix} <: Structured.AbstractStructuredGrid
+    manifold::M
     points::P
 end
-GOC.best_manifold(::SharedVertices) = GOC.Planar()
-S.facesize(g::SharedVertices, f) = (size(g.points, 1) - 1, size(g.points, 2) - 1)
-S.facevertex(g::SharedVertices, f, a, b) = g.points[a, b]
+GOC.best_manifold(g::SharedVertices) = g.manifold
+Structured.facesize(g::SharedVertices, f) = (size(g.points, 1) - 1, size(g.points, 2) - 1)
+Structured.facevertex(g::SharedVertices, f, a, b) = g.points[a, b]
 ```
 
 The default [`nfaces`](@ref) is `1`. Default [`faceindex`](@ref) and
@@ -35,7 +37,7 @@ The default [`nfaces`](@ref) is `1`. Default [`faceindex`](@ref) and
 and concatenate faces in face order. Counting `best_manifold`, the single-face
 recipe needs three methods instead of six.
 
-Several faces require a fourth method, `S.nfaces(g::MyGrid) = ...`, with
+Several faces require a fourth method, `Structured.nfaces(g::MyGrid) = ...`, with
 `facesize` and `facevertex` handling each face. The generic maps scan face sizes
 and can be slower than provider-specific arithmetic. Explicit mapping methods
 win dispatch; the concrete grids retain their optimized methods. Custom numbering
@@ -46,11 +48,13 @@ A planar provider storing whole polygons uses the storage parent and three
 methods, without shared-vertex geometry:
 
 ```julia
-struct StoredPolygons{P<:AbstractMatrix} <: S.AbstractLatticeGrid
+# Planar only: the field's type says so.
+struct StoredPolygons{P<:AbstractMatrix} <: Structured.AbstractLatticeGrid
+    manifold::GOC.Planar
     polygons::P
 end
-GOC.best_manifold(::StoredPolygons) = GOC.Planar()
-S.facesize(g::StoredPolygons, f) = size(g.polygons)
+GOC.best_manifold(g::StoredPolygons) = g.manifold
+Structured.facesize(g::StoredPolygons, f) = size(g.polygons)
 GridInterface.cell_geometry(g::StoredPolygons, k::Integer) = g.polygons[k]
 ```
 
@@ -74,7 +78,7 @@ facesize
 facevertex
 faceindex
 facecell
-hasfaceaxes
+has_faceaxes
 faceaxes
 facecoords
 faceperiod

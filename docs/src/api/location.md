@@ -13,7 +13,7 @@ Point location finds the cell holding a point; a query selects the cells a regio
 ## Point location
 
 ```@docs
-location_is_analytic
+has_analytic_location
 cellat
 cellsat
 ```
@@ -22,9 +22,6 @@ cellsat
 
 ```@docs
 QueryPredicate
-Intersects
-Within
-Contains
 CentroidIn
 query
 query_candidates

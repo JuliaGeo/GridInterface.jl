@@ -17,7 +17,7 @@ include("../geometry.jl")
 export CellShape, Polygonal, SingleRing, ConvexCells, SimpleCells, GeneralCells, cellshape
 export EdgeKind, GeodesicEdges, CurvedEdges, edgekind
 export cell_geometry, cell_boundary, cell_boundary!, cell_corners, cell_centroid, cell_area, cell_extent
-export cellsize, cell_geometry_is_expensive, isglobal
+export cellsize, has_expensive_cell_geometry, isglobal
 export Tessellation, Tessellating, Overlapping, tessellation
 export cell_contains
 

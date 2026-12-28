@@ -24,6 +24,9 @@ function check_grid(grid; name::AbstractString=string(nameof(typeof(grid))), nsa
     metric!(rep, "ncells", n)
     metric!(rep, "manifold", string(nameof(typeof(m))))
     metric!(rep, "cellshape", string(nameof(typeof(cellshape(grid)))))
+    # the grid holds its manifold: a GeometryOpsCore manifold, the same on every call
+    law!(rep, :identity, "best_manifold is a Manifold, the same on every call",
+        m isa GOC.Manifold && best_manifold(grid) == m, string(typeof(m)))
     check_identity!(rep, grid, n, S, nonmember)
     # spherical type contract first: every fallback refuses other types, so a
     # grid that breaks it would otherwise fail every family with the same error
@@ -104,8 +107,8 @@ function check_identity!(rep, grid, n, S, nonmember=nothing)
 end
 
 function _nonmember(grid, n)
-    rel = GrI.gridrelation(grid)
-    if rel isa GrI.ParentGrid
+    rel = GridInterface.gridrelation(grid)
+    if rel isa GridInterface.ParentGrid
         P = parent(grid)
         members = Set(cell_id(grid, i) for i in 1:min(n, 100_000))
         for j in 1:min(ncells(P), 100_000)
@@ -186,9 +189,9 @@ function check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
     # throws rather than skip the provider's tree for an R-tree over the cells.
     # The type comparison also catches a grid that reaches the R-tree some other way.
     guarded!(rep, F, "subtree restricts treeify(grid, n)'s own tree (its integer method takes any Integer)") do
-        cap = GrI.leaf_capacity(grid, GrI.Balanced())
+        cap = GridInterface.leaf_capacity(grid, GridInterface.Balanced())
         t = treeify(grid, cap)
-        own = GrI.Trees.own_tree(grid, cap)
+        own = GridInterface.Trees.own_tree(grid, cap)
         ok = own === nothing ? nameof(typeof(t)) === :RTree : typeof(own) == typeof(t)
         ok, "treeify(grid, $cap) is a $(nameof(typeof(t))) but subtree restricts " *
             (own === nothing ? "none (it builds an R-tree over the cells)" : string(nameof(typeof(own)))) *
@@ -197,7 +200,7 @@ function check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
     if n <= full_tree_limit
         guarded!(rep, F, "subtree_indices(node) is the leaf walk, for the root and sampled nodes") do
             nodes = sample_nodes(rng, tree, 6)
-            bad = count(nd -> collect(GrI.subtree_indices(nd)) != leaf_walk(nd), nodes)
+            bad = count(nd -> collect(GridInterface.subtree_indices(nd)) != leaf_walk(nd), nodes)
             bad == 0, "$bad of $(length(nodes)) nodes"
         end
     end
@@ -214,8 +217,8 @@ function check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
         b2 <= b1 && (b1 <= 8192 * (k + 1) || b1 <= 64n), "first read $b1 B, second $b2 B, $k entries"
     end
     # the intents: every hint yields the tree of its integer capacity, over 1:ncells
-    for hint in (GrI.Balanced(), GrI.ForSweeps(), GrI.ForQueries())
-        cap = GrI.leaf_capacity(grid, hint)
+    for hint in (GridInterface.Balanced(), GridInterface.ForSweeps(), GridInterface.ForQueries())
+        cap = GridInterface.leaf_capacity(grid, hint)
         guarded!(rep, F, "treeify(grid; leaf_capacity = $hint) is the tree of leaf_capacity = $cap, over 1:ncells") do
             t = treeify(grid; leaf_capacity=hint)
             ti = treeify(grid, cap)
@@ -232,8 +235,8 @@ function check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
     end
     # GridInterface's own trees honour the capacity; a provider with one tree
     # shape may ignore it (reported, not failed)
-    cap = GrI.leaf_capacity(grid, GrI.ForSweeps())
-    ts = treeify(grid; leaf_capacity=GrI.ForSweeps())
+    cap = GridInterface.leaf_capacity(grid, GridInterface.ForSweeps())
+    ts = treeify(grid; leaf_capacity=GridInterface.ForSweeps())
     worst = _max_leaf(ts, 2000)
     metric!(rep, "ForSweeps max leaf size", worst)
     if nameof(typeof(ts)) === :RTree
@@ -243,55 +246,59 @@ function check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
         info!(rep, F, "ForSweeps leaves vs leaf_capacity = $cap (provider tree)", "largest leaf $worst")
     end
     # wrappers: GridAndTree and mockchunks forward every verb in WRAPPED_VERBS
-    nbr_ok = cellshape(grid) isa GrI.Polygonal || !(:neighbors in rep.fallbacks)
-    for (wname, w) in (("GridAndTree", GrI.GridAndTree(grid, tree)), ("mockchunks", GrI.mockchunks(grid, GrI.chunks(grid))))
+    nbr_ok = cellshape(grid) isa GridInterface.Polygonal || !(:neighbors in rep.fallbacks)
+    for (wname, w) in (("GridAndTree", GridInterface.GridAndTree(grid, tree)),
+        ("mockchunks", GridInterface.mockchunks(grid, GridInterface.chunks(grid))))
         guarded!(rep, F, "$wname forwards every verb in WRAPPED_VERBS") do
             bad = String[]; k = 0
-            for (f, Ts) in GrI.WRAPPED_VERBS
+            for (f, Ts) in GridInterface.WRAPPED_VERBS
                 args = _wrapper_args(grid, S, f, Ts, nbr_ok)
                 args === nothing && continue
                 k += 1
-                fn = getfield(GrI, f)
+                fn = getfield(GridInterface, f)
                 _wrapper_key(f, fn(w, args...)) == _wrapper_key(f, fn(grid, args...)) || push!(bad, "$f$Ts")
             end
-            metric!(rep, "$wname verbs exercised", "$k / $(length(GrI.WRAPPED_VERBS))")
+            metric!(rep, "$wname verbs exercised", "$k / $(length(GridInterface.WRAPPED_VERBS))")
             isempty(bad), "differ: " * join(first(bad, 6), ", ")
         end
     end
     guarded!(rep, F, "GridAndTree returns its tree for every hint and an integer") do
-        g = GrI.GridAndTree(grid, tree)
-        GrI.treeify(g) === tree && all(h -> treeify(g; leaf_capacity=h) === tree, (GrI.Balanced(), GrI.ForSweeps(), GrI.ForQueries(), 3))
+        g = GridInterface.GridAndTree(grid, tree)
+        GridInterface.treeify(g) === tree && all(h -> treeify(g; leaf_capacity=h) === tree,
+            (GridInterface.Balanced(), GridInterface.ForSweeps(), GridInterface.ForQueries(), 3))
     end
     guarded!(rep, F, "split_weight and subtree_indices survive GridAndTree") do
-        g = GrI.GridAndTree(grid, tree)
+        g = GridInterface.GridAndTree(grid, tree)
         # the root's indices are every cell: compared only where a full walk is
-        GrI.split_weight(g) == GrI.split_weight(tree) &&
-            (n > full_tree_limit || collect(GrI.subtree_indices(g)) == collect(GrI.subtree_indices(tree)))
+        GridInterface.split_weight(g) == GridInterface.split_weight(tree) &&
+            (n > full_tree_limit ||
+                collect(GridInterface.subtree_indices(g)) == collect(GridInterface.subtree_indices(tree)))
     end
     guarded!(rep, F, "mockchunks answers the given chunks and chunkat agrees") do
-        ch = GrI.chunks(grid)
+        ch = GridInterface.chunks(grid)
         cells = S[1:2:end]
         rest = n <= full_tree_limit ? setdiff(1:n, cells) : setdiff(S, cells)   # S holds n
-        mine = [GrI.subset(grid, cells), GrI.subset(grid, rest)]
-        w = GrI.mockchunks(grid, mine)
-        GrI.chunks(w) === mine && GrI.chunkat(w, cells[1]) == 1 && GrI.chunkat(w, n) == (n in cells ? 1 : 2) &&
-            (ch === nothing ? GrI.chunks(GrI.mockchunks(grid, nothing)) === nothing : true)
+        mine = [GridInterface.subset(grid, cells), GridInterface.subset(grid, rest)]
+        w = GridInterface.mockchunks(grid, mine)
+        GridInterface.chunks(w) === mine && GridInterface.chunkat(w, cells[1]) == 1 &&
+            GridInterface.chunkat(w, n) == (n in cells ? 1 : 2) &&
+            (ch === nothing ? GridInterface.chunks(GridInterface.mockchunks(grid, nothing)) === nothing : true)
     end
     # the grid under test is itself a wrapper: a verb its parent answers with a
     # provided method is not demoted to a fallback by the wrapper (an
     # AbstractWrappedGrid forwards by construction; a hand-written pass-through
     # can forget one)
-    P = grid isa GrI.AbstractWrappedGrid ? parent(grid) : handwritten_wrapper_parent(grid)
+    P = grid isa GridInterface.AbstractWrappedGrid ? parent(grid) : handwritten_wrapper_parent(grid)
     P === nothing || guarded!(rep, F, "a wrapper does not demote a verb its parent provides to a fallback") do
         bad = String[]; k = 0
-        for (f, Ts) in GrI.WRAPPED_VERBS
+        for (f, Ts) in GridInterface.WRAPPED_VERBS
             args = _wrapper_args(grid, S, f, Ts, nbr_ok)
             args === nothing && continue
             k += 1
-            fn = getfield(GrI, f)
+            fn = getfield(GridInterface, f)
             has_nonfallback_method(fn, P, args...) && !has_nonfallback_method(fn, grid, args...) && push!(bad, "$f$Ts")
         end
-        metric!(rep, "wrapper verbs exercised", "$k / $(length(GrI.WRAPPED_VERBS))")
+        metric!(rep, "wrapper verbs exercised", "$k / $(length(GridInterface.WRAPPED_VERBS))")
         isempty(bad), "demoted: " * join(first(bad, 6), ", ")
     end
     return tree
@@ -352,7 +359,7 @@ end
 
 # Whether the grid's members have indices in one complete grid: a complete
 # grid or a subset of one (any other `GridRelation` refuses `globalindex`).
-_has_complete_grid(grid) = GrI.gridrelation(grid) isa Union{GrI.NoParent,GrI.ParentGrid}
+_has_complete_grid(grid) = GridInterface.gridrelation(grid) isa Union{GridInterface.NoParent,GridInterface.ParentGrid}
 
 # Sample arguments for a forwarded verb shape, or `nothing` when the suite does
 # not exercise it (O(ncells) dense vertex verbs, verbs the grid cannot answer).
@@ -363,9 +370,9 @@ function _wrapper_args(grid, S, f, Ts, nbr_ok)
           :vertex_cells, :vertex_point, :vertex_isopen, :vertex_key, :vertex_index) && return nothing
     f in nbr && !nbr_ok && return nothing
     f in (:cell_boundary, :cell_corners) && !(cellshape(grid) isa SingleRing) && return nothing
-    f === :parentindices && !(GrI.gridrelation(grid) isa GrI.ParentGrid) && return nothing
+    f === :parentindices && !(GridInterface.gridrelation(grid) isa GridInterface.ParentGrid) && return nothing
     f === :globalindex && !_has_complete_grid(grid) && return nothing
-    f === :chunkat && GrI.chunks(grid) === nothing && return nothing
+    f === :chunkat && GridInterface.chunks(grid) === nothing && return nothing
     f === :chunks && Ts == (Any,) && return nothing
     f === :localindex && Ts == (Integer,) && return cell_id(grid, i) isa Integer ? (i,) : nothing
     Ts == () && return ()
@@ -375,25 +382,26 @@ function _wrapper_args(grid, S, f, Ts, nbr_ok)
     Ts == (Integer, Any) && return (i, cell_centroid(grid, i))
     Ts == (Any,) && return f in (:localindex, :globalindex) ? (cell_id(grid, i),) :
                            f === :query ? (cell_extent(grid, i),) : (cell_centroid(grid, i),)
-    Ts == (GrI.QueryPredicate,) && return (GrI.CentroidIn(cell_extent(grid, i)),)
-    Ts == (GrI.Connectivity,) && return (Edge(),)
-    Ts == (Integer, GrI.Connectivity) && return (1, Edge())
-    Ts == (GrI.LeafHint,) && return f === :treeify ? (GrI.ForQueries(),) : (GrI.ForSweeps(),)
-    Ts == (GrI.Balanced,) && return (GrI.Balanced(),)
-    Ts == (GrI.ForSweeps,) && return (GrI.ForSweeps(),)
-    Ts == (GrI.ForQueries,) && return (GrI.ForQueries(),)
-    Ts == (Integer, GrI.Index{GrI.Local}) && return (i, GrI.Index(GrI.Local()))
-    Ts == (Integer, GrI.Index{GrI.Global}) && return (i, GrI.Index(GrI.Global()))
-    Ts == (Integer, GrI.Index{Type{T}} where {T}) && return (i, GrI.Index(first(cellidtypes(grid))))
+    Ts == (GridInterface.QueryPredicate,) && return (GridInterface.CentroidIn(cell_extent(grid, i)),)
+    Ts == (GridInterface.Connectivity,) && return (Edge(),)
+    Ts == (Integer, GridInterface.Connectivity) && return (1, Edge())
+    Ts == (GridInterface.LeafHint,) &&
+        return f === :treeify ? (GridInterface.ForQueries(),) : (GridInterface.ForSweeps(),)
+    Ts == (GridInterface.Balanced,) && return (GridInterface.Balanced(),)
+    Ts == (GridInterface.ForSweeps,) && return (GridInterface.ForSweeps(),)
+    Ts == (GridInterface.ForQueries,) && return (GridInterface.ForQueries(),)
+    Ts == (Integer, GridInterface.LocalIndex) && return (i, GridInterface.LocalIndex())
+    Ts == (Integer, GridInterface.GlobalIndex) && return (i, GridInterface.GlobalIndex())
+    Ts == (Integer, GridInterface.CellID) && return (i, GridInterface.CellID(first(cellidtypes(grid))))
     Ts == (AbstractVector{<:Integer},) && return (S[1:2:end],)
     Ts == (AbstractVector{<:Integer}, Integer) && return (S[1:2:end], 1)
-    Ts == (GrI.Subset,) && return (GrI.subset(grid, S[1:2:end]),)
+    Ts == (GridInterface.Subset,) && return (GridInterface.subset(grid, S[1:2:end]),)
     return nothing
 end
 # a comparable key for a verb's answer (lazy vectors, trees, polygons)
 function _wrapper_key(f, x)
     f === :chunks && return x === nothing ? nothing : length(x)
-    STI.isspatialtree(x) && return (typeof(x), GrI.split_weight(x))
+    STI.isspatialtree(x) && return (typeof(x), GridInterface.split_weight(x))
     f === :cell_geometry && return collect(GI.getpoint(x))
     # a whole-grid answer (`interior()` is `OneTo(ncells)`) is not collected
     x isa AbstractRange && return x
@@ -437,7 +445,7 @@ function check_geometry!(rep, grid, m, S, area_rtol, total_area_limit=2_000_000)
         guarded!(rep, F, "cell_corners: a subsequence of the ring, no consecutive repeats") do
             bad = Int[]
             for i in S
-                cs = collect(GrI.cell_corners(grid, i)); b = collect(cell_boundary(grid, i))
+                cs = collect(GridInterface.cell_corners(grid, i)); b = collect(cell_boundary(grid, i))
                 ok = length(cs) >= 3 && is_cyclic_subsequence(m, cs, b) &&
                      all(k -> !_close(m, cs[k], cs[mod1(k + 1, length(cs))]; tol=1e-12), eachindex(cs))
                 ok || push!(bad, i)
@@ -446,7 +454,7 @@ function check_geometry!(rep, grid, m, S, area_rtol, total_area_limit=2_000_000)
         end
         guarded!(rep, F, "cell_boundary! fills a buffer with the ring") do
             buf = similar(collect(cell_boundary(grid, S[1])), 0)
-            all(i -> collect(GrI.cell_boundary!(buf, grid, i)) == collect(cell_boundary(grid, i)), S)
+            all(i -> collect(GridInterface.cell_boundary!(buf, grid, i)) == collect(cell_boundary(grid, i)), S)
         end
     else
         skip!(rep, F, "ring laws: grid declares $(nameof(typeof(sh)))")
@@ -458,15 +466,15 @@ function check_geometry!(rep, grid, m, S, area_rtol, total_area_limit=2_000_000)
         end
     end
     guarded!(rep, F, "centroid inside its cell") do
-        bad = [i for i in S if !GrI.cell_contains(grid, i, cell_centroid(grid, i))]
+        bad = [i for i in S if !GridInterface.cell_contains(grid, i, cell_centroid(grid, i))]
         isempty(bad), "$(length(bad)) of $(length(S)), e.g. $(first(bad, 5))"
     end
     guarded!(rep, F, "area positive") do
         all(i -> cell_area(grid, i) > 0, S)
     end
-    if !(:cell_area in rep.fallbacks) && GrI.edgekind(grid) isa GrI.CurvedEdges
+    if !(:cell_area in rep.fallbacks) && GridInterface.edgekind(grid) isa GridInterface.CurvedEdges
         # the boundary only approximates curved edges: report the gap, do not fail
-        worst = maximum(i -> (g = GrI.fallback_area(m, grid, i); abs(cell_area(grid, i) - g) / abs(g)), S)
+        worst = maximum(i -> (g = GridInterface.fallback_area(m, grid, i); abs(cell_area(grid, i) - g) / abs(g)), S)
         metric!(rep, "area max rel diff vs geometry", worst)
         info!(rep, F, "overridden area vs the densified boundary (CurvedEdges)", "max rel diff $worst")
     elseif !(:cell_area in rep.fallbacks)
@@ -474,7 +482,7 @@ function check_geometry!(rep, grid, m, S, area_rtol, total_area_limit=2_000_000)
             worst = 0.0
             for i in S
                 a = cell_area(grid, i)
-                g = GrI.fallback_area(m, grid, i)
+                g = GridInterface.fallback_area(m, grid, i)
                 worst = max(worst, abs(a - g) / abs(g))
             end
             metric!(rep, "area max rel diff vs geometry", worst)
@@ -482,7 +490,7 @@ function check_geometry!(rep, grid, m, S, area_rtol, total_area_limit=2_000_000)
         end
     end
     guarded!(rep, F, "cellsize is positive and finite") do
-        h = GrI.cellsize(grid)
+        h = GridInterface.cellsize(grid)
         metric!(rep, "cellsize", h)
         h > 0 && isfinite(h), "got $h"
     end
@@ -503,13 +511,14 @@ function _check_total_area!(rep, grid, m, n, limit)
     elseif n > limit
         return info!(rep, F, "total area 4πr² (global grids)", "skipped: ncells = $n > $limit")
     end
-    guarded!(rep, F, GrI.isglobal(grid) ? "total area equals 4πr² (global grid)" : "total area at most 4πr²") do
+    guarded!(rep, F,
+        GridInterface.isglobal(grid) ? "total area equals 4πr² (global grid)" : "total area at most 4πr²") do
         A = 0.0
         for i in 1:n
             A += cell_area(grid, i)
         end
         metric!(rep, "total area / 4πr²", A / want)
-        GrI.isglobal(grid) ? (isapprox(A, want; rtol=1e-6), "sum = $(A / want) × 4πr²") :
+        GridInterface.isglobal(grid) ? (isapprox(A, want; rtol=1e-6), "sum = $(A / want) × 4πr²") :
             (A <= want * (1 + 1e-6), "sum = $(A / want) × 4πr²")
     end
 end
@@ -551,11 +560,12 @@ function check_structured!(rep, grid, S, rng)
         end
         isempty(bad), "cells $(first(bad, 5)) are not at their lattice-order index; answer facecolumnmajor(grid, f) = false"
     end
-    axed = [f for f in 1:nf if Structured.hasfaceaxes(grid, f)]
+    axed = [f for f in 1:nf if Structured.has_faceaxes(grid, f)]
     if isempty(axed)
         info!(rep, :geometry, "structured: faceaxes", "no face declares axes")
     else
-        guarded!(rep, :geometry, "structured: faceaxes agree with facevertex through facecoords (hasfaceaxes faces)") do
+        guarded!(rep, :geometry,
+            "structured: faceaxes agree with facevertex through facecoords (has_faceaxes faces)") do
             bad = 0; checked = 0
             for f in axed
                 xs, ys = Structured.faceaxes(grid, f)
@@ -567,7 +577,7 @@ function check_structured!(rep, grid, S, rng)
                     p = Structured.facevertex(grid, f, a, b)
                     c = Structured.facecoords(grid, f, p)
                     # a collapsed row (a pole) has no x coordinate to agree on
-                    collapsed = ni >= 1 && GrI._near(p, Structured.facevertex(grid, f, a == 1 ? 2 : 1, b))
+                    collapsed = ni >= 1 && GridInterface._near(p, Structured.facevertex(grid, f, a == 1 ? 2 : 1, b))
                     checked += 1
                     (c !== nothing && (collapsed || _coord_close(c[1], xs[a], period[1])) && _coord_close(c[2], ys[b], period[2])) || (bad += 1)
                 end
@@ -586,10 +596,10 @@ end
 function check_location!(rep, grid, m, S, tree)
     F = :location
     tree === nothing && return skip!(rep, F, "no tree")
-    analytic = GrI.location_is_analytic(grid)
+    analytic = GridInterface.has_analytic_location(grid)
     if analytic && !has_nonfallback_method(cellat, grid, cell_centroid(grid, S[1]))
         law!(rep, F, "declared analytic location is provided (not the fallback)", false,
-            "location_is_analytic is true but cellat resolves to the generic fallback")
+            "has_analytic_location is true but cellat resolves to the generic fallback")
     end
     tess = tessellation(grid)
     pts = Tuple{Int,Any}[]
@@ -634,13 +644,13 @@ function check_location!(rep, grid, m, S, tree)
             bad = 0; tot = 0; close_bad = 0; close_tot = 0
             for i in S
                 c = cell_centroid(grid, i)
-                b = collect(GrI.cell_corners(grid, i))
+                b = collect(GridInterface.cell_corners(grid, i))
                 for k in eachindex(b)
                     mid = _toward(m, b[k], b[mod1(k + 1, length(b))], 0.5)
                     for t in (0.9, 0.99, 0.9999)
                         p = _toward(m, c, mid, t)
                         j = cellat(grid, p)
-                        ok = j !== nothing && GrI.cell_contains(grid, j, p)
+                        ok = j !== nothing && GridInterface.cell_contains(grid, j, p)
                         if t == 0.9999
                             close_tot += 1; ok || (close_bad += 1)
                         else
@@ -656,7 +666,8 @@ function check_location!(rep, grid, m, S, tree)
     end
     if tess isa Overlapping
         guarded!(rep, F, "cellsat returns every containing cell") do
-            all(((i, p),) -> collect(GrI.cellsat(grid, p)) == containing_cells(grid, tree, m, p), pts[1:min(end, 64)])
+            all(((i, p),) -> collect(GridInterface.cellsat(grid, p)) == containing_cells(grid, tree, m, p),
+                pts[1:min(end, 64)])
         end
     end
     law!(rep, F, analytic ? "analytic cellat agrees with the geometric answer (a containing cell when Overlapping)" : "cellat agrees with the geometric answer",
@@ -669,12 +680,12 @@ end
 # transparent wrappers retain that domain rather than inducing a member graph.
 function _ring2_oracle(grid, i)
     domain = grid
-    while domain isa GrI.AbstractWrappedGrid
+    while domain isa GridInterface.AbstractWrappedGrid
         domain = parent(domain)
     end
-    if domain isa GrI.Subset
+    if domain isa GridInterface.Subset
         P = parent(domain)
-        ps = _ring2_oracle(P, GrI.parentindices(domain)[i])
+        ps = _ring2_oracle(P, GridInterface.parentindices(domain)[i])
         out = Set{Int}()
         for p in ps
             j = localindex(domain, cell_id(P, p))
@@ -690,12 +701,12 @@ function check_neighbors!(rep, grid, m, S)
     F = :neighbors
     sh = cellshape(grid)
     provided = has_nonfallback_method(neighbors, grid, S[1])
-    if !(sh isa GrI.Polygonal) && !provided
+    if !(sh isa GridInterface.Polygonal) && !provided
         return skip!(rep, F, "non-polygonal grid without its own neighbors")
     end
-    if GrI.neighbors_are_analytic(grid) && !provided
+    if GridInterface.has_analytic_neighbors(grid) && !provided
         law!(rep, F, "declared analytic neighbours are provided (not the fallback)", false,
-            "neighbors_are_analytic is true but neighbors resolves to the generic fallback")
+            "has_analytic_neighbors is true but neighbors resolves to the generic fallback")
     end
     SS = S[1:min(end, 24)]
     N = Dict{Tuple{Int,Symbol},Vector{Int}}()
@@ -756,11 +767,11 @@ function check_neighbors!(rep, grid, m, S)
             if ordered ? vcat(i, d) != cat : Set(vcat(i, d)) != Set(cat)
                 ok = false; detail = "cell $i: disc $k is $d, rings 0:$k are $rs"
             end
-            mx = GrI.maxneighbors(grid, k, Vertex())
+            mx = GridInterface.maxneighbors(grid, k, Vertex())
             if mx !== nothing && length(d) > mx
                 ok = false; detail = "disc $k of cell $i has $(length(d)) > maxneighbors $mx"
             end
-            mr = GrI.maxring(grid, k, Vertex())
+            mr = GridInterface.maxring(grid, k, Vertex())
             if mr !== nothing && length(rs[end]) > mr
                 ok = false; detail = "ring $k of cell $i has $(length(rs[end])) > maxring $mr"
             end
@@ -773,8 +784,9 @@ function check_neighbors!(rep, grid, m, S)
             # shared exactly); edge indices increase, and equal 1:n on a full cell
             bad = Int[]
             for i in SS
-                js = nb(i, Edge()); cs = collect(GrI.cell_corners(grid, i)); n = length(cs)
-                es = [something(findfirst(e -> GrI.cell_contains(grid, j, cs[e]) && GrI.cell_contains(grid, j, cs[mod1(e + 1, n)]), 1:n), 0)
+                js = nb(i, Edge()); cs = collect(GridInterface.cell_corners(grid, i)); n = length(cs)
+                es = [something(findfirst(e -> GridInterface.cell_contains(grid, j, cs[e]) &&
+                    GridInterface.cell_contains(grid, j, cs[mod1(e + 1, n)]), 1:n), 0)
                       for j in js]
                 ok = all(>(0), es) && issorted(es) && allunique(es) && (length(js) != n || es == 1:n)
                 ok || push!(bad, i)
@@ -829,10 +841,13 @@ function _candidates(o::SeamOracle, grid, f, i, j)
              for i2 in max(1, i - 1):min(ni, i + 1), j2 in max(1, j - 1):min(nj, j + 1)]
     return Iterators.flatten((vec(block), o.border))
 end
-_holds(c, p) = any(q -> GrI._near(q, p), c)
+_holds(c, p) = any(q -> GridInterface._near(q, p), c)
 # the cell's sides as (start, end), skipping collapsed ones
-_sides(c) = ((c[s], c[mod1(s + 1, 4)]) for s in 1:4 if !GrI._near(c[s], c[mod1(s + 1, 4)]))
-_hasside(c, a, b) = any(((x, y),) -> (GrI._near(x, a) && GrI._near(y, b)) || (GrI._near(x, b) && GrI._near(y, a)), _sides(c))
+_sides(c) = ((c[s], c[mod1(s + 1, 4)]) for s in 1:4 if !GridInterface._near(c[s], c[mod1(s + 1, 4)]))
+_hasside(c, a, b) = any(
+    ((x, y),) -> (GridInterface._near(x, a) && GridInterface._near(y, b)) ||
+    (GridInterface._near(x, b) && GridInterface._near(y, a)),
+    _sides(c))
 function _oracle_edge(o, grid, k, f, i, j, c)
     out = Set{Int}()
     for (a, b) in _sides(c), (q, cq) in _candidates(o, grid, f, i, j)
@@ -884,7 +899,7 @@ function check_seams!(rep, grid, S)
                 cq = Structured._lattice_corners(grid, f2, i2, j2)
                 # the landing side runs the seam the other way: corner s is corner s2+1 across, corner s+1 is corner s2
                 ok = 1 <= s2 <= 4 && _hasside(cq, c[s], c[mod1(s + 1, 4)]) &&
-                     GrI._near(cq[mod1(s2 + 1, 4)], c[s]) && GrI._near(cq[s2], c[mod1(s + 1, 4)]) &&
+                     GridInterface._near(cq[mod1(s2 + 1, 4)], c[s]) && GridInterface._near(cq[s2], c[mod1(s + 1, 4)]) &&
                      Structured.facecross(grid, f2, i2, j2, s2) == (f, i, j, s)
                 ok || push!(bad, k)
             end
@@ -896,12 +911,12 @@ function check_seams!(rep, grid, S)
         bad = Int[]
         for k in cells
             f, i, j = Structured.facecell(grid, k)
-            cs = GrI.cell_corners(grid, k)
+            cs = GridInterface.cell_corners(grid, k)
             for t in 1:length(cs)
-                key = GrI.vertex_key(grid, k, t)
-                fan = collect(GrI.vertex_cells(grid, key))
+                key = GridInterface.vertex_key(grid, k, t)
+                fan = collect(GridInterface.vertex_cells(grid, key))
                 ok = Set(fan) == _oracle_fan(o, grid, f, i, j, cs[t]) && allunique(fan) &&
-                     key.cell == minimum(fan) && GrI.vertex_key(grid, key.cell, key.corner) == key
+                     key.cell == minimum(fan) && GridInterface.vertex_key(grid, key.cell, key.corner) == key
                 ok || push!(bad, k)
             end
         end
@@ -915,7 +930,7 @@ function check_dual!(rep, grid, m, S, rng)
     F = :dual
     if !(conformity(grid) isa Conforming)
         guarded!(rep, F, "dual refused on a non-conforming grid") do
-            e = try GrI.dual(grid); nothing catch e; e end
+            e = try GridInterface.dual(grid); nothing catch e; e end
             e isa ArgumentError, "got $(typeof(e))"
         end
         return skip!(rep, F, "grid is $(nameof(typeof(conformity(grid)))) / $(nameof(typeof(cellshape(grid))))")
@@ -923,30 +938,34 @@ function check_dual!(rep, grid, m, S, rng)
     # a declared analytic trait backed only by the generic is a provider error,
     # not a silent fallback (the core throws when the verbs are called; the law
     # names the trait)
-    if GrI.vertices_are_analytic(grid)
+    if GridInterface.has_analytic_vertices(grid)
         law!(rep, F, "declared analytic vertices are provided (vertex_key, vertex_cells on keys; not the fallback)",
-            has_nonfallback_method(GrI.vertex_key, grid, S[1], 1) && has_nonfallback_method(GrI.vertex_cells, grid, GrI.VertexKey(S[1], 1)),
-            "vertices_are_analytic is true but the keyed verbs resolve to the generic")
+            has_nonfallback_method(GridInterface.vertex_key, grid, S[1], 1) &&
+                has_nonfallback_method(GridInterface.vertex_cells, grid, GridInterface.VertexKey(S[1], 1)),
+            "has_analytic_vertices is true but the keyed verbs resolve to the generic")
     end
-    if GrI.vertex_numbering_is_analytic(grid)
+    if GridInterface.has_analytic_vertex_numbering(grid)
         # with analytic keys the numbering is vertex_key / vertex_index and the
         # dense verbs derive from the keys; without keys the dense verbs are the
         # numbering and the keys derive from them
-        verbs = GrI.vertices_are_analytic(grid) ?
-            Any[(GrI.nvertices, ()), (GrI.vertex_key, (1,)), (GrI.vertex_index, (GrI.VertexKey(S[1], 1),))] :
-            Any[(GrI.nvertices, ()), (GrI.cell_vertices, (S[1],)), (GrI.vertex_cells, (1,)), (GrI.vertex_point, (1,))]
+        verbs = GridInterface.has_analytic_vertices(grid) ?
+            Any[(GridInterface.nvertices, ()), (GridInterface.vertex_key, (1,)),
+                (GridInterface.vertex_index, (GridInterface.VertexKey(S[1], 1),))] :
+            Any[(GridInterface.nvertices, ()), (GridInterface.cell_vertices, (S[1],)),
+                (GridInterface.vertex_cells, (1,)), (GridInterface.vertex_point, (1,))]
         law!(rep, F, "declared analytic numbering is provided (nvertices; vertex_key and vertex_index with analytic keys, the dense verbs without; not the fallback)",
             all(((f, args),) -> has_nonfallback_method(f, grid, args...), verbs),
-            "vertex_numbering_is_analytic is true but a numbering verb resolves to the generic")
+            "has_analytic_vertex_numbering is true but a numbering verb resolves to the generic")
     end
     if ncells(grid) > 50_000 && :nvertices in rep.fallbacks
         return skip!(rep, F, "geometric vertex merge skipped above 50k cells (ncells = $(ncells(grid)))")
     end
-    if ncells(grid) > 2_000_000 && !GrI.vertex_numbering_is_analytic(grid)
+    if ncells(grid) > 2_000_000 && !GridInterface.has_analytic_vertex_numbering(grid)
         # the dense numbering is derived in O(n): check the keyed layer only
-        GrI.vertices_are_analytic(grid) || return skip!(rep, F, "ncells = $(ncells(grid)) > 2M")
+        GridInterface.has_analytic_vertices(grid) || return skip!(rep, F, "ncells = $(ncells(grid)) > 2M")
         guarded!(rep, F, "keyed vertices: each cell is in the fan of each of its corner keys") do
-            all(i -> all(k -> i in GrI.vertex_cells(grid, GrI.vertex_key(grid, i, k)), 1:length(GrI.cell_corners(grid, i))), S)
+            all(i -> all(k -> i in GridInterface.vertex_cells(grid, GridInterface.vertex_key(grid, i, k)),
+                1:length(GridInterface.cell_corners(grid, i))), S)
         end
         return skip!(rep, F, "dense-numbering laws skipped: ncells = $(ncells(grid)) > 2M")
     end
@@ -954,79 +973,85 @@ function check_dual!(rep, grid, m, S, rng)
     # precomputation once, as a caller would, and checks the grid's own verbs
     # against it on a few samples.
     V = try
-        GrI.GridAndVertices(grid)
+        GridInterface.GridAndVertices(grid)
     catch e
         return law!(rep, F, "vertex precomputation (GridAndVertices)", false, "threw: " * first(sprint(showerror, e), 200))
     end
     nv = try
-        GrI.nvertices(V)
+        GridInterface.nvertices(V)
     catch e
         return law!(rep, F, "nvertices", false, "threw: " * first(sprint(showerror, e), 200))
     end
     metric!(rep, "nvertices", nv)
     metric!(rep, "vertex identity answered by", :nvertices in rep.fallbacks ? "geometric fallback" : "provider")
-    if GrI.vertex_numbering_is_analytic(grid)
+    if GridInterface.has_analytic_vertex_numbering(grid)
         guarded!(rep, F, "analytic numbering: no vertex precomputation is built") do
-            V.table === nothing && GrI.dual(grid).table === nothing
+            V.table === nothing && GridInterface.dual(grid).table === nothing
         end
         guarded!(rep, F, "analytic numbering: vertex_key and vertex_index are inverse on the plain grid") do
-            all(v -> GrI.vertex_index(grid, GrI.vertex_key(grid, v)) == v, sample_indices(rng, nv, length(S))) &&
-            all(i -> all(k -> GrI.vertex_key(grid, GrI.vertex_index(grid, k)) == k, GrI.cell_vertex_keys(grid, i)), S)
+            all(v -> GridInterface.vertex_index(grid, GridInterface.vertex_key(grid, v)) == v,
+                sample_indices(rng, nv, length(S))) &&
+            all(i -> all(k -> GridInterface.vertex_key(grid, GridInterface.vertex_index(grid, k)) == k,
+                GridInterface.cell_vertex_keys(grid, i)), S)
         end
-        if !GrI.vertices_are_analytic(grid)
+        if !GridInterface.has_analytic_vertices(grid)
             guarded!(rep, F, "analytic numbering: the derived keyed verbs agree with the provider's dense verbs") do
                 all(sample_indices(rng, nv, length(S))) do v
-                    k = GrI.vertex_key(grid, v)
-                    collect(GrI.vertex_cells(grid, k)) == collect(GrI.vertex_cells(grid, v)) &&
-                    _close(m, GrI.vertex_point(grid, k), GrI.vertex_point(grid, v)) &&
-                    GrI.vertex_isopen(grid, k) == GrI.vertex_isopen(grid, v)
+                    k = GridInterface.vertex_key(grid, v)
+                    collect(GridInterface.vertex_cells(grid, k)) == collect(GridInterface.vertex_cells(grid, v)) &&
+                    _close(m, GridInterface.vertex_point(grid, k), GridInterface.vertex_point(grid, v)) &&
+                    GridInterface.vertex_isopen(grid, k) == GridInterface.vertex_isopen(grid, v)
                 end
             end
         end
     end
     guarded!(rep, F, "the grid's own dense vertex verbs agree with the held table (sampled)") do
-        GrI.nvertices(grid) == nv &&
-        all(i -> collect(GrI.cell_vertices(grid, i)) == collect(GrI.cell_vertices(V, i)), S[1:min(end, 3)]) &&
-        all(v -> collect(GrI.vertex_cells(grid, v)) == collect(GrI.vertex_cells(V, v)) &&
-                 GrI.vertex_point(grid, v) == GrI.vertex_point(V, v), sample_indices(rng, nv, 3))
+        GridInterface.nvertices(grid) == nv &&
+        all(i -> collect(GridInterface.cell_vertices(grid, i)) ==
+            collect(GridInterface.cell_vertices(V, i)), S[1:min(end, 3)]) &&
+        all(v -> collect(GridInterface.vertex_cells(grid, v)) == collect(GridInterface.vertex_cells(V, v)) &&
+                 GridInterface.vertex_point(grid, v) == GridInterface.vertex_point(V, v), sample_indices(rng, nv, 3))
     end
     grid = V
     guarded!(rep, F, "cell_vertices and vertex_cells are inverse incidences") do
         ok = true
-        for i in S, v in GrI.cell_vertices(grid, i)
-            ok &= i in GrI.vertex_cells(grid, v)
+        for i in S, v in GridInterface.cell_vertices(grid, i)
+            ok &= i in GridInterface.vertex_cells(grid, v)
         end
-        for v in sample_indices(rng, nv, length(S)), c in GrI.vertex_cells(grid, v)
-            ok &= v in GrI.cell_vertices(grid, c)
+        for v in sample_indices(rng, nv, length(S)), c in GridInterface.vertex_cells(grid, v)
+            ok &= v in GridInterface.cell_vertices(grid, c)
         end
         ok
     end
     guarded!(rep, F, "cell_vertices are a subsequence of cell_corners") do
-        bad = [i for i in S if !is_cyclic_subsequence(m, [GrI.vertex_point(grid, v) for v in GrI.cell_vertices(grid, i)],
-                                                      collect(GrI.cell_corners(grid, i)))]
+        bad = [i for i in S if !is_cyclic_subsequence(m,
+            [GridInterface.vertex_point(grid, v) for v in GridInterface.cell_vertices(grid, i)],
+                                                      collect(GridInterface.cell_corners(grid, i)))]
         isempty(bad), "cells $(first(bad, 5))"
     end
     guarded!(rep, F, "vertex keys round-trip; dense numbering derived from them") do
-        all(v -> GrI.vertex_index(grid, GrI.vertex_key(grid, v)) == v, sample_indices(rng, nv, length(S))) &&
-        all(i -> [GrI.vertex_index(grid, k) for k in GrI.cell_vertex_keys(grid, i)] == collect(GrI.cell_vertices(grid, i)), S)
+        all(v -> GridInterface.vertex_index(grid, GridInterface.vertex_key(grid, v)) == v,
+            sample_indices(rng, nv, length(S))) &&
+        all(i -> [GridInterface.vertex_index(grid, k) for k in GridInterface.cell_vertex_keys(grid, i)] ==
+            collect(GridInterface.cell_vertices(grid, i)), S)
     end
     guarded!(rep, F, "vertex_isopen: open iff the fan does not close; none on a global grid") do
         Vs = sample_indices(rng, nv, 4length(S))
-        nopen = count(v -> GrI.vertex_isopen(grid, v), Vs)
+        nopen = count(v -> GridInterface.vertex_isopen(grid, v), Vs)
         metric!(rep, "open vertices (sampled)", "$nopen / $(length(Vs))")
-        GrI.isglobal(grid) ? (nopen == 0, "$nopen open vertices on a global grid") : true
+        GridInterface.isglobal(grid) ? (nopen == 0, "$nopen open vertices on a global grid") : true
     end
     # a reversed fan reads as open (its consecutive cells share no edge), so the
     # order is checked on the fan itself, not only on the closed dual rings
     guarded!(rep, F, "vertex fans wind CCW about the vertex (fans of ≥ 3 cells)") do
         bad = Int[]
         for v in sample_indices(rng, nv, length(S))
-            cs = collect(GrI.vertex_cells(grid, v))
+            cs = collect(GridInterface.vertex_cells(grid, v))
             length(cs) < 3 && continue
-            p = GrI.vertex_point(grid, v)
+            p = GridInterface.vertex_point(grid, v)
             # an open fan's centroids are an arc beside the vertex: they turn by
             # nothing about it in any order, so check the azimuths themselves
-            ok = GrI.vertex_isopen(grid, v) ?
+            ok = GridInterface.vertex_isopen(grid, v) ?
                 is_ccw_open_sequence([_azimuth(m, p, cell_centroid(grid, c)) for c in cs]) :
                 ring_is_ccw(m, [cell_centroid(grid, c) for c in cs], p)
             ok || push!(bad, v)
@@ -1034,25 +1059,26 @@ function check_dual!(rep, grid, m, S, rng)
         isempty(bad), "$(length(bad)) vertices, e.g. $(first(bad, 5))"
     end
     guarded!(rep, F, "dual ring point k corresponds to fan cell k") do
-        D = GrI.dual(grid); bad = 0
+        D = GridInterface.dual(grid); bad = 0
         for v in sample_indices(rng, nv, length(S))
-            GrI.vertex_isopen(grid, v) && continue
-            cs = collect(GrI.vertex_cells(grid, v)); b = collect(cell_boundary(D, v))
+            GridInterface.vertex_isopen(grid, v) && continue
+            cs = collect(GridInterface.vertex_cells(grid, v)); b = collect(cell_boundary(D, v))
             length(cs) == length(b) || (bad += 1; continue)
-            all(k -> _close(m, b[k], cell_centroid(grid, cs[k]); tol=1e-6) || GrI.cell_contains(grid, cs[k], b[k]), eachindex(cs)) || (bad += 1)
+            all(k -> _close(m, b[k], cell_centroid(grid, cs[k]); tol=1e-6) ||
+                GridInterface.cell_contains(grid, cs[k], b[k]), eachindex(cs)) || (bad += 1)
         end
         bad == 0, "$bad vertices"
     end
-    if m isa Spherical && GrI.isglobal(grid) && nv <= 200_000
+    if m isa Spherical && GridInterface.isglobal(grid) && nv <= 200_000
         guarded!(rep, F, "the dual of a global grid tiles the sphere (areas sum to 4πr²)") do
-            D = GrI.dual(grid)
+            D = GridInterface.dual(grid)
             A = sum(v -> cell_area(D, v), 1:nv)
             want = 4π * Float64(m.radius)^2
             metric!(rep, "dual total area / 4πr²", A / want)
             isapprox(A, want; rtol=1e-6), "sum = $(A / want) × 4πr²"
         end
     end
-    D = GrI.dual(grid)
+    D = GridInterface.dual(grid)
     guarded!(rep, F, "dual cells are valid CCW rings (≥ 3 points)") do
         bad = Int[]; degenerate = 0
         for v in sample_indices(rng, nv, length(S))
@@ -1061,7 +1087,7 @@ function check_dual!(rep, grid, m, S, rng)
                 degenerate += 1; push!(bad, v); continue
             end
             # open fans put the vertex itself on the ring, so wind about the ring's own mean
-            ring_is_ccw(m, b, ccw_centre(m, b, GrI.vertex_point(grid, v))) || push!(bad, v)
+            ring_is_ccw(m, b, ccw_centre(m, b, GridInterface.vertex_point(grid, v))) || push!(bad, v)
         end
         metric!(rep, "dual degenerate cells (sampled)", degenerate)
         isempty(bad), "$(length(bad)) bad dual cells (degenerate: $degenerate), e.g. $(first(bad, 5))"
@@ -1071,8 +1097,8 @@ end
 # ------------------------------------------------------------------ subsets and chunks
 function check_subsets!(rep, grid, m, S, rng)
     F = :subsets
-    rel = GrI.gridrelation(grid)
-    if rel isa GrI.ParentGrid
+    rel = GridInterface.gridrelation(grid)
+    if rel isa GridInterface.ParentGrid
         P = parent(grid)
         guarded!(rep, F, "globalindex round-trips through the parent") do
             all(i -> (c = cell_id(grid, i); g = globalindex(grid, c); g isa Int && cell_id(P, g) == c), S)
@@ -1081,7 +1107,7 @@ function check_subsets!(rep, grid, m, S, rng)
             all(i -> (c = cell_id(grid, i); j = localindex(P, c); cell_centroid(grid, i) == cell_centroid(P, j) &&
                 cell_extent(grid, i) == cell_extent(P, j)), S)
         end
-    elseif !(rel isa GrI.NoParent)
+    elseif !(rel isa GridInterface.NoParent)
         guarded!(rep, F, "a grid with no complete grid ($(nameof(typeof(rel)))) refuses globalindex") do
             e = try globalindex(grid, cell_id(grid, 1)); nothing catch e; e end
             e isa ArgumentError
@@ -1090,7 +1116,7 @@ function check_subsets!(rep, grid, m, S, rng)
     # the generic Subset over this grid
     guarded!(rep, F, "generic subset: own order, globalindex, forwarded geometry") do
         cells = S[1:2:end]
-        s = GrI.subset(grid, cells)
+        s = GridInterface.subset(grid, cells)
         ok = ncells(s) == length(cells)
         for (k, p) in enumerate(cells)
             c = cell_id(s, k)
@@ -1101,28 +1127,33 @@ function check_subsets!(rep, grid, m, S, rng)
     end
     guarded!(rep, F, "subset algebra agrees with set algebra on parent indices") do
         n = ncells(grid)
-        a = GrI.subset(grid, S[1:2:end]); b = GrI.subset(grid, S[1:3:end])
-        pa, pb = collect(GrI.parentindices(a)), collect(GrI.parentindices(b))
-        collect(GrI.parentindices(union(a, b))) == sort!(union(pa, pb)) &&
-        collect(GrI.parentindices(intersect(a, b))) == sort!(intersect(pa, pb)) &&
-        collect(GrI.parentindices(setdiff(a, b))) == sort!(setdiff(pa, pb))
+        a = GridInterface.subset(grid, S[1:2:end]); b = GridInterface.subset(grid, S[1:3:end])
+        pa, pb = collect(GridInterface.parentindices(a)), collect(GridInterface.parentindices(b))
+        collect(GridInterface.parentindices(union(a, b))) == sort!(union(pa, pb)) &&
+        collect(GridInterface.parentindices(intersect(a, b))) == sort!(intersect(pa, pb)) &&
+        collect(GridInterface.parentindices(setdiff(a, b))) == sort!(setdiff(pa, pb))
     end
     if cellshape(grid) isa SingleRing || !(:neighbors in rep.fallbacks)
-        guarded!(rep, F, "subset neighbours: clipped plain form, unclipped Index forms") do
-            s = GrI.subset(grid, S[1:2:end]); ok = true
+        guarded!(rep, F, "subset neighbours: clipped plain form, unclipped selector forms") do
+            s = GridInterface.subset(grid, S[1:2:end]); ok = true
             for k in 1:min(ncells(s), 6)
-                p = GrI.parentindices(s)[k]
+                p = GridInterface.parentindices(s)[k]
                 full = collect(neighbors(grid, p))
-                loc = collect(neighbors(s, k, GrI.Index(GrI.Local())))
+                loc = collect(neighbors(s, k, GridInterface.LocalIndex()))
                 ok &= length(loc) == length(full)
-                ok &= all(((j, l),) -> l == something(localindex(s, cell_id(grid, j)), GrI.OUTSIDE), zip(full, loc))
-                ok &= collect(neighbors(s, k)) == filter(!=(GrI.OUTSIDE), loc)
-                rel isa GrI.NoParent && (ok &= collect(neighbors(s, k, GrI.Index(GrI.Global()))) == full)
+                ok &= all(((j, l),) -> l == something(localindex(s, cell_id(grid, j)), GridInterface.OUTSIDE),
+                    zip(full, loc))
+                ok &= collect(neighbors(s, k)) == filter(!=(GridInterface.OUTSIDE), loc)
+                if rel isa GridInterface.NoParent
+                    T = first(cellidtypes(grid))
+                    ok &= collect(neighbors(s, k, GridInterface.GlobalIndex())) == full
+                    ok &= collect(neighbors(s, k, GridInterface.CellID{T}())) == [cell_id(grid, j, T) for j in full]
+                end
             end
             ok
         end
     end
-    ch = GrI.chunks(grid)
+    ch = GridInterface.chunks(grid)
     if ch === nothing
         info!(rep, F, "chunks", "none declared")
     else
@@ -1141,21 +1172,21 @@ function check_subsets!(rep, grid, m, S, rng)
             for j in sample_indices(rng, length(ch), 16)
                 c = ch[j]
                 for k in sample_indices(rng, ncells(c), 8)
-                    GrI.chunkat(grid, localindex(grid, cell_id(c, k))) == j || (bad += 1)
+                    GridInterface.chunkat(grid, localindex(grid, cell_id(c, k))) == j || (bad += 1)
                 end
             end
             bad == 0, "$bad cells"
         end
         guarded!(rep, F, "chunk extents are cheap") do
-            c = ch[1]; GrI.grid_extent(c)
-            t = @elapsed for j in sample_indices(rng, length(ch), 16); GrI.grid_extent(ch[j]); end
+            c = ch[1]; GridInterface.grid_extent(c)
+            t = @elapsed for j in sample_indices(rng, length(ch), 16); GridInterface.grid_extent(ch[j]); end
             metric!(rep, "chunk extent μs", round(t / 16 * 1e6; digits=2))
             t / 16 < 1e-3, "$(t/16) s per chunk extent"
         end
         guarded!(rep, F, "each chunk's extent covers its cells") do
             bad = 0
             for c in ch[sample_indices(rng, length(ch), 16)]
-                e = GrI.grid_extent(c)
+                e = GridInterface.grid_extent(c)
                 for k in sample_indices(rng, ncells(c), 8)
                     all(p -> extent_contains_point(m, e, p), _cellpts(c, k)) || (bad += 1)
                 end
@@ -1209,16 +1240,16 @@ function check_grid_performance!(rep, grid, S)
         isempty(problems), join(problems, "; ")
     end
     try
-        GrI.treeify(grid)
+        GridInterface.treeify(grid)
     catch e
         return law!(rep, F, "treeify", false, "threw: " * first(sprint(showerror, e), 200))
     end
-    t = @elapsed GrI.treeify(grid)
-    a = _alloc(GrI.treeify, grid)
+    t = @elapsed GridInterface.treeify(grid)
+    a = _alloc(GridInterface.treeify, grid)
     metric!(rep, "treeify time", t)
     metric!(rep, "treeify bytes", a)
     p = cell_centroid(grid, S[end])
-    if GrI.location_is_analytic(grid) && has_nonfallback_method(cellat, grid, p)
+    if GridInterface.has_analytic_location(grid) && has_nonfallback_method(cellat, grid, p)
         guarded!(rep, F, "analytic cellat allocates nothing") do
             a = _alloc(cellat, grid, p)
             metric!(rep, "cellat bytes", a)
@@ -1267,7 +1298,7 @@ function inference_problems(grid, i)
         ("cell_centroid(g, i)", _infer_centroid, Int), ("cell_extent(g, i)", _infer_extent, Int),
         ("cell_area(g, i)", _infer_area, Int), ("cellat(g, p)", _infer_cellat, typeof(p))]
     cellshape(grid) isa SingleRing && push!(checks, ("cell_boundary(g, i)", _infer_boundary, Int))
-    if cellshape(grid) isa GrI.Polygonal
+    if cellshape(grid) isa GridInterface.Polygonal
         append!(checks, Any[("neighbors(g, i)", _infer_nb, Int), ("neighbors(g, i, 1)", _infer_nb_1, Int),
             ("neighbors(g, i, 2)", _infer_nb_2, Int), ("ring(g, i, 1)", _infer_rg_1, Int), ("ring(g, i, 2)", _infer_rg_2, Int),
             ("neighbors(g, i; connectivity = Edge())", _infer_nb_e, Int)])

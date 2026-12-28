@@ -30,6 +30,11 @@ The words used throughout these pages:
 A grid with no id scheme of its own needs none of this: its cells are named by
 index and ids are indices.
 
+Functions that answer yes or no have one of two names. `isx` is a property of
+the thing itself (`isgrid`, `iscellid`, `isglobal`). Everything else is
+`has_x`, with underscores between the words (`has_analytic_location`,
+`has_expensive_cell_geometry`, `has_faceaxes`).
+
 ## The minimum
 
 With GeometryOps loaded (`import GeometryOps` in the session; loading
@@ -38,7 +43,8 @@ ConservativeRegridding does it too), define:
 1. `MyGrid <: AbstractGrid`, or `GridInterface.isgrid(::MyGrid) = true` when the
    type already has a supertype elsewhere.
 2. [`ncells`](@ref)`(grid)`: the number of cells, in O(1).
-3. [`best_manifold`](@ref)`(grid)`: `Planar()` or `Spherical(radius = r)`.
+3. [`best_manifold`](@ref)`(grid)`: `Planar()` or `Spherical(radius = r)`,
+   returned from a field of the grid (see below).
 4. [`cellshape`](@ref)`(grid)`: `ConvexCells()`, `SimpleCells()` or
    `GeneralCells()` (the default, so only a grid with general cells may skip it).
 5. The geometry of cell `i`: [`cell_boundary`](@ref)`(grid, i)` for `ConvexCells`
@@ -90,6 +96,19 @@ other types up front. Convert longitude and latitude with GeometryOps'
 A grid that defines only `cell_extent` and no cell geometry still gets a tree,
 `subtree` and candidate queries, but nothing that reads a polygon.
 
+## Every grid holds its manifold
+
+Every grid instance stores its manifold in a field, and `best_manifold(grid)`
+returns that field. The manifold is never assumed from the grid's type.
+Lengths and `cellsize` are in the unit of the manifold's radius, and areas in
+the square of that unit. To work in other units, build the grid on another
+manifold.
+
+The type of the field says where the grid makes sense. A grid defined by
+longitudes and latitudes takes `manifold::M` with `M<:Spherical`; a grid that
+only works in the plane takes `manifold::Planar`; a grid that works on either
+takes any `Manifold`.
+
 ## A worked example
 
 A global longitude/latitude grid stored as two vectors of vertex coordinates,
@@ -103,13 +122,18 @@ import GeometryOps as GO
 
 # Cell (a, b) spans lon[a]..lon[a+1] and lat[b]..lat[b+1], in degrees.
 # Cell indices run with longitude fastest.
-struct LonLatGrid{R<:AbstractVector{Float64}} <: AbstractGrid
+# Longitudes and latitudes only mean something on a sphere, so the manifold
+# is restricted to `Spherical`. The default is `Spherical()` as GeometryOpsCore
+# constructs it.
+struct LonLatGrid{R<:AbstractVector{Float64},M<:GO.Spherical} <: AbstractGrid
     lon::R
     lat::R
+    manifold::M
 end
+LonLatGrid(lon, lat) = LonLatGrid(lon, lat, GO.Spherical())
 
 ncells(g::LonLatGrid) = (length(g.lon) - 1) * (length(g.lat) - 1)
-best_manifold(::LonLatGrid) = GO.Spherical(radius = 1.0)
+best_manifold(g::LonLatGrid) = g.manifold
 cellshape(::LonLatGrid) = ConvexCells()
 
 function cell_boundary(g::LonLatGrid, i::Integer)
@@ -126,10 +150,15 @@ Everything else now works:
 ```julia
 using GridInterface.Geometry, GridInterface.Location, GridInterface.Neighbors
 
-g = LonLatGrid(range(-180.0, 180.0; length = 37), range(-90.0, 90.0; length = 19))  # 10° cells
+lon, lat = range(-180.0, 180.0; length = 37), range(-90.0, 90.0; length = 19)  # 10° cells
+g = LonLatGrid(lon, lat)                     # on `GO.Spherical()`
+r = best_manifold(g).radius
 
 ncells(g)                                    # 648
-sum(cell_area(g, i) for i in 1:ncells(g))    # 4π, to within rounding
+sum(cell_area(g, i) for i in 1:ncells(g))    # 4π r², to within rounding
+
+u = LonLatGrid(lon, lat, GO.Spherical(radius = 1.0))   # another manifold, other units
+sum(cell_area(u, i) for i in 1:ncells(u))    # 4π, to within rounding
 
 p = GO.UnitSphereFromGeographic()((5.0, 45.0))
 i = cellat(g, p)                             # 487
@@ -262,7 +291,7 @@ approximation of curved edges.
 | [`cellsize`](@ref)`(grid)` | Accelerates | the square root of the mean area of up to 64 sampled cells |
 | [`edgekind`](@ref)`(grid)` | Declares | `GeodesicEdges()`: boundary points joined by geodesics are the exact cell |
 | [`cell_corners`](@ref)`(grid, i)` | If you opt in | the boundary with repeated points removed; a grid declaring [`CurvedEdges`](@ref) defines it to return the true corners without the densification points |
-| [`cell_geometry_is_expensive`](@ref)`(grid)` | Declares | `false`: consumers do not memoise polygons |
+| [`has_expensive_cell_geometry`](@ref)`(grid)` | Declares | `false`: consumers do not memoise polygons |
 | [`isglobal`](@ref)`(grid)` | Declares | `false`: the grid is not assumed to cover the sphere |
 | [`tessellation`](@ref)`(grid)` | Declares | `Tessellating()`; declare `Overlapping()` if cells may overlap |
 
@@ -317,7 +346,7 @@ the tree and the containment test.
 | method | tag | if you leave it out |
 |---|---|---|
 | [`cellat`](@ref)`(grid, p)` | Accelerates | descends the tree by extent and tests each candidate with `cell_contains`; returns the lowest containing index |
-| [`location_is_analytic`](@ref)`(grid)` | Declares | `false`; declare `true` only together with your own `cellat` |
+| [`has_analytic_location`](@ref)`(grid)` | Declares | `false`; declare `true` only together with your own `cellat` |
 | [`cell_contains`](@ref)`(grid, i, p)` | Accelerates | half-plane tests for `ConvexCells`, a winding number otherwise |
 
 An analytic `cellat` must agree with `cell_contains` on points near edges too,
@@ -334,7 +363,7 @@ tree for every call.
 | method | tag | if you leave it out |
 |---|---|---|
 | [`neighbors`](@ref)`(grid, i; connectivity)` | Accelerates | the geometric fallback: cells sharing boundary points, counter-clockwise on single-ring grids; cells that touch, unordered, on `GeneralCells` grids |
-| [`neighbors_are_analytic`](@ref)`(grid)` | Declares | `false`: consumers sweeping many times precompute an adjacency |
+| [`has_analytic_neighbors`](@ref)`(grid)` | Declares | `false`: consumers sweeping many times precompute an adjacency |
 | [`winding`](@ref)`(grid, connectivity)` | Declares | `CounterClockwise()` for the fallback on tessellating single-ring grids, `Unordered()` otherwise; declare the order your own `neighbors` returns |
 | [`maxneighbors`](@ref)`(grid, connectivity)` | Declares | `nothing`: no bound for static stencil buffers |
 | [`maxring`](@ref)`(grid, k, connectivity)` | Declares | `nothing` beyond `k = 1` (a hexagonal grid declares `6k`) |
@@ -355,8 +384,8 @@ conforming grids: by default, single-ring cells that tessellate.
 | method | tag | if you leave it out |
 |---|---|---|
 | [`conformity`](@ref)`(grid)` | Declares | `Conforming()` for single-ring tessellating grids; declare `NonConforming()` when cells have hanging vertices |
-| [`vertices_are_analytic`](@ref)`(grid)` with [`vertex_key`](@ref)`(grid, i, k)` and [`vertex_cells`](@ref)`(grid, key)` | Declares | `false`: the geometric vertex table is built |
-| [`vertex_numbering_is_analytic`](@ref)`(grid)` with the dense functions | Declares | `false`: the dense numbering is derived from the keys or the table |
+| [`has_analytic_vertices`](@ref)`(grid)` with [`vertex_key`](@ref)`(grid, i, k)` and [`vertex_cells`](@ref)`(grid, key)` | Declares | `false`: the geometric vertex table is built |
+| [`has_analytic_vertex_numbering`](@ref)`(grid)` with the dense functions | Declares | `false`: the dense numbering is derived from the keys or the table |
 
 With analytic keys, the dense functions are [`nvertices`](@ref),
 `vertex_key(grid, v)` and [`vertex_index`](@ref); without keys they are
@@ -394,7 +423,7 @@ and define the lattice instead of the cells:
 
 | method | what it says |
 |---|---|
-| `best_manifold(grid)` | the manifold |
+| `best_manifold(grid)` | the manifold the grid stores |
 | [`Structured.facesize`](@ref GridInterface.Structured.facesize)`(grid, f)` | `(ni, nj)` cells on face `f` |
 | [`Structured.facevertex`](@ref GridInterface.Structured.facevertex)`(grid, f, a, b)` | the point at lattice vertex `(a, b)` of face `f` |
 | [`Structured.nfaces`](@ref GridInterface.Structured.nfaces)`(grid)` | only with several faces (default 1) |
@@ -404,7 +433,7 @@ From these you get `ncells`, `cellshape` (`ConvexCells()`), `cell_boundary`,
 `cell_corners`, `cell_extent`, a quadtree from `treeify`, tile chunks,
 analytic neighbours with their winding and bounds, and analytic vertex keys.
 Separable coordinates add the axis hooks
-([`Structured.hasfaceaxes`](@ref GridInterface.Structured.hasfaceaxes) and
+([`Structured.has_faceaxes`](@ref GridInterface.Structured.has_faceaxes) and
 friends) for analytic point location, [`Structured.facefan`](@ref GridInterface.Structured.facefan)
 covers poles, and [`Structured.blockextent`](@ref GridInterface.Structured.blockextent)
 gives closed-form extents. A lattice that stores whole polygons instead of
@@ -432,7 +461,9 @@ test_grid(g; name = "LonLatGrid")          # the same, as a @testset for your te
 ```
 
 The report gives a pass, fail or skip per family (identity, tree, geometry,
-location, neighbours, dual, subsets, performance), lists every function that a
+location, neighbours, dual, subsets, performance), checks that `best_manifold`
+returns a GeometryOpsCore manifold that is the same on every call, lists every
+function that a
 generic fallback answered, and fails a grid that declares a fast path
-(`location_is_analytic`, `neighbors_are_analytic`, `vertices_are_analytic`)
+(`has_analytic_location`, `has_analytic_neighbors`, `has_analytic_vertices`)
 without defining it. Sampling is seeded, so a failure reproduces.

@@ -30,7 +30,7 @@ cell_centroid
 cell_area
 cell_extent
 cellsize
-cell_geometry_is_expensive
+has_expensive_cell_geometry
 isglobal
 Tessellation
 Tessellating

@@ -34,7 +34,7 @@ end
 @inline _sidecell(ni, nj, s, p) = s == 1 ? (p, 1) : s == 2 ? (ni, p) : s == 3 ? (ni + 1 - p, nj) : (1, nj + 1 - p)
 
 @inline function _near_tol(a, b, tol)
-    x = GrI.Geometry._coords(a); y = GrI.Geometry._coords(b)
+    x = GridInterface.Geometry._coords(a); y = GridInterface.Geometry._coords(b)
     for k in eachindex(x)
         abs(x[k] - y[k]) <= tol * (1 + abs(x[k])) || return false
     end

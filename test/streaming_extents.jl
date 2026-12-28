@@ -1,22 +1,22 @@
 module StreamingPlanarExtentRegression
 using Test
-import GridInterface as GrI
+import GridInterface
 import GeometryOps as GO
 import GeometryOpsCore as GOC
 import GeoInterface as GI
 import Extents
 using GeometryOps.UnitSpherical: UnitSphericalPoint, SphericalCap
-const Ext = Base.get_extension(GrI, :GridInterfaceGeometryOpsExt)
+const Ext = Base.get_extension(GridInterface, :GridInterfaceGeometryOpsExt)
 @assert Ext !== nothing
 
 # Same three-method GeneralCells contract as test/grids.jl's PolygonBag.
-struct ExtentBag{M,P} <: GrI.AbstractGrid
+struct ExtentBag{M,P} <: GridInterface.AbstractGrid
     manifold::M
     geoms::P
 end
-GrI.ncells(g::ExtentBag) = length(g.geoms)
+GridInterface.ncells(g::ExtentBag) = length(g.geoms)
 GOC.best_manifold(g::ExtentBag) = g.manifold
-GrI.cell_geometry(g::ExtentBag, k::Integer) = g.geoms[k]
+GridInterface.cell_geometry(g::ExtentBag, k::Integer) = g.geoms[k]
 bag(geom; manifold=GOC.Planar()) = ExtentBag(manifold, [geom])
 legacy_planar(g, k) = Ext.points_box(Ext._cellpoints(g, k))
 function outcome(f)
@@ -28,7 +28,7 @@ function outcome(f)
     end
 end
 function matches_legacy(g, k=1)
-    actual = outcome(() -> GrI.fallback_extent(GOC.Planar(), g, k))
+    actual = outcome(() -> GridInterface.fallback_extent(GOC.Planar(), g, k))
     old = outcome(() -> legacy_planar(g, k))
     @test isequal(actual, old)
     return actual
@@ -116,14 +116,14 @@ GI.getgeom(::GI.PolygonTrait, g::ReusingPolygon, i) = GI.getgeom(g.polygon, i)
 GI.getpoint(::GI.PolygonTrait, g::ReusingPolygon) = ReusedPoints(g.points, zeros(2))
 
 # Same checked SingleRing boundary contract as TinyPlanar and TupleLonLat.
-struct RingGrid{M,P} <: GrI.AbstractGrid
+struct RingGrid{M,P} <: GridInterface.AbstractGrid
     manifold::M
     points::P
 end
-GrI.ncells(::RingGrid) = 1
+GridInterface.ncells(::RingGrid) = 1
 GOC.best_manifold(g::RingGrid) = g.manifold
-GrI.cellshape(::RingGrid) = GrI.SimpleCells()
-function GrI.cell_boundary(g::RingGrid, k::Integer)
+GridInterface.cellshape(::RingGrid) = GridInterface.SimpleCells()
+function GridInterface.cell_boundary(g::RingGrid, k::Integer)
     k == 1 || throw(BoundsError(g, k))
     return g.points
 end
@@ -134,17 +134,17 @@ end
         hole = [(1., 1.), (1., 6.), (6., 6.), (6., 1.), (1., 1.)]
         holey = GI.Polygon([ring(outer), ring(hole)])
         g = bag(holey)
-        @test GrI.cellshape(g) isa GrI.GeneralCells
-        @test GrI.cell_extent(g, 1) == Extents.Extent(X=(0., 8.), Y=(0., 7.))
+        @test GridInterface.cellshape(g) isa GridInterface.GeneralCells
+        @test GridInterface.cell_extent(g, 1) == Extents.Extent(X=(0., 8.), Y=(0., 7.))
         matches_legacy(g)
         remote = poly([(-9., -3.), (-7., -3.), (-7., -1.), (-9., -1.), (-9., -3.)])
         multi = GI.MultiPolygon([holey, remote])
         g = bag(multi)
-        @test GrI.cell_extent(g, 1) == Extents.Extent(X=(-9., 8.), Y=(-3., 7.))
+        @test GridInterface.cell_extent(g, 1) == Extents.Extent(X=(-9., 8.), Y=(-3., 7.))
         matches_legacy(g)
         # Public geometry indexing must still reject invalid cell indices.
-        @test_throws BoundsError GrI.cell_extent(g, 0)
-        @test_throws BoundsError GrI.cell_extent(g, 2)
+        @test_throws BoundsError GridInterface.cell_extent(g, 0)
+        @test_throws BoundsError GridInterface.cell_extent(g, 2)
         matches_legacy(g, 0)
         matches_legacy(g, 2)
     end
@@ -158,7 +158,7 @@ end
         )
         for pts in cases
             g = bag(poly(pts))
-            e = GrI.cell_extent(g, 1)
+            e = GridInterface.cell_extent(g, 1)
             xs = Float64[first(p) for p in pts]; ys = Float64[last(p) for p in pts]
             @test e == Extents.Extent(X=extrema(xs), Y=extrema(ys))
             @test e.X isa Tuple{Float64,Float64}
@@ -175,7 +175,7 @@ end
     end
     @testset "lazy point iteration is requested and consumed once" begin
         pts = [(-3., 2.), (6., 2.), (6., 8.), (-3., 8.), (-3., 2.)]
-        for extent_fn in ((g -> GrI.cell_extent(g, 1)), (g -> legacy_planar(g, 1)))
+        for extent_fn in ((g -> GridInterface.cell_extent(g, 1)), (g -> legacy_planar(g, 1)))
             lazy = lazy_polygon(pts)
             e = extent_fn(bag(lazy))
             @test e == Extents.Extent(X=(-3., 6.), Y=(2., 8.))
@@ -188,27 +188,27 @@ end
         pts = [(-3., 2.), (6., 2.), (6., 8.), (-3., 8.), (-3., 2.)]
         g = bag(ReusingPolygon(poly(pts), pts))
         expected = Extents.Extent(X=(-3., 6.), Y=(2., 8.))
-        actual = GrI.cell_extent(g, 1)
+        actual = GridInterface.cell_extent(g, 1)
         @test actual == expected
         @test all(p -> actual.X[1] <= p[1] <= actual.X[2] && actual.Y[1] <= p[2] <= actual.Y[2], pts)
     end
     @testset "SingleRing and curved validation stay intact" begin
         ringpts = [(0., 0.), (2., 0.), (2., 1.), (0., 1.)]
         planar_ring = RingGrid(GOC.Planar(), ringpts)
-        @test GrI.cell_extent(planar_ring, 1) == Extents.Extent(X=(0., 2.), Y=(0., 1.))
+        @test GridInterface.cell_extent(planar_ring, 1) == Extents.Extent(X=(0., 2.), Y=(0., 1.))
         matches_legacy(planar_ring)
         badring = RingGrid(GOC.Spherical(), ringpts)
-        @test_throws ArgumentError GrI.cell_extent(badring, 1)
-        @test_throws ArgumentError GrI.fallback_extent(GOC.Planar(), badring, 1)
+        @test_throws ArgumentError GridInterface.cell_extent(badring, 1)
+        @test_throws ArgumentError GridInterface.fallback_extent(GOC.Planar(), badring, 1)
         matches_legacy(badring)
         badpoly = bag(poly(ringpts); manifold=GOC.Spherical())
-        @test_throws ArgumentError GrI.cell_extent(badpoly, 1)
-        @test_throws ArgumentError GrI.fallback_extent(GOC.Planar(), badpoly, 1)
+        @test_throws ArgumentError GridInterface.cell_extent(badpoly, 1)
+        @test_throws ArgumentError GridInterface.fallback_extent(GOC.Planar(), badpoly, 1)
         matches_legacy(badpoly)
-        project = GrI.UnitSphereFromGeographic()
+        project = GridInterface.UnitSphereFromGeographic()
         spherepts = project.([(0., 0.), (2., 0.), (2., 1.), (0., 1.), (0., 0.)])
         goodpoly = bag(poly(spherepts); manifold=GOC.Spherical())
-        e = GrI.cell_extent(goodpoly, 1)
+        e = GridInterface.cell_extent(goodpoly, 1)
         old = Ext.points_cap(Ext._cellpoints(goodpoly, 1))
         @test e isa SphericalCap
         @test e.point == old.point

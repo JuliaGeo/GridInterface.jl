@@ -170,60 +170,74 @@ _pindices(r::GridRelation, grid) = throw(ArgumentError("$(typeof(grid)) has no p
 
 
 # ---------------------------------------------------------------------------
-# Stencil selectors: which index space a consumer wants neighbours in.
+# Stencil selectors: what a consumer wants neighbours as. The third argument of
+# `neighbors(grid, i, sel)` is `LocalIndex()`, `GlobalIndex()` or
+# `CellID{T}()` (`T` one of `cellidtypes(grid)`). Each is a singleton instance,
+# so a selector held in a tuple or passed through a function keeps its type.
+# The selector forms never clip: slot `k` is the same neighbour under every
+# selector.
 # ---------------------------------------------------------------------------
 
-abstract type IndexSpace end
 """
-    Local()
+    LocalIndex()
 
-Index space selector: local indices `1:ncells(grid)`. On a subset,
-`neighbors(s, i, Index(Local()))` keeps every parent neighbour slot and puts
+Selector for neighbours as local indices, `Int`s in `1:ncells(grid)`:
+`neighbors(grid, i, LocalIndex())`. On a subset,
+`neighbors(s, i, LocalIndex())` keeps every parent neighbour slot and puts
 `0` (the outside sentinel, [`OUTSIDE`](@ref)) where the neighbour is not a member.
 """
-struct Local <: IndexSpace end
+struct LocalIndex end
 """
-    Global()
+    GlobalIndex()
 
-Index space selector: indices in the complete grid. On a subset,
-`neighbors(s, i, Index(Global()))` is the **unclipped** neighbourhood: every
+Selector for neighbours as `Int` indices in the complete grid:
+`neighbors(grid, i, GlobalIndex())`. On a subset,
+`neighbors(s, i, GlobalIndex())` is the **unclipped** neighbourhood: every
 neighbour, inside or outside the subset, as a complete-grid index.
 """
-struct Global <: IndexSpace end
+struct GlobalIndex end
+"""
+    CellID{T}()
+    CellID(T)
+
+Selector for neighbours as ids of type `T`, one of [`cellidtypes`](@ref):
+`neighbors(grid, i, CellID{T}())`. `CellID(T)` is the same selector, built
+from the type. A `T` the grid does not declare throws an `ArgumentError`
+naming `cellidtypes(grid)`.
+"""
+struct CellID{T} end
+CellID(::Type{T}) where {T} = CellID{T}()
 
 """
     OUTSIDE = 0
 
-The sentinel `neighbors(s, i, Index(Local()))` puts in a slot whose neighbour
+The sentinel `neighbors(s, i, LocalIndex())` puts in a slot whose neighbour
 lies outside subset `s`.
 """
 const OUTSIDE = 0
 
-"""
-    Index(Local()), Index(Global()), Index(T)
+# A selector is an instance. A bare type in its place (`LocalIndex`, `H3Cell`)
+# is refused by name, with the spelling that works.
+_selector_spelling(::Type{LocalIndex}) = "LocalIndex()"
+_selector_spelling(::Type{GlobalIndex}) = "GlobalIndex()"
+_selector_spelling(::Type{CellID{T}}) where {T} = "CellID{$T}()"
+_selector_spelling(::Type{CellID}) = "CellID{T}()"
+_selector_spelling(T::Type) = "CellID{$T}()"
+@noinline _throw_bare_selector(T::Type) = throw(ArgumentError(
+    "a selector is an instance, not a type: got `$T`, write `$(_selector_spelling(T))`"))
 
-The "needs" selector a stencil uses to ask for neighbours in one space:
-local indices (with [`OUTSIDE`](@ref) for non-members), complete-grid
-indices, or typed ids of scheme `T`. The selector forms never clip: slot `k`
-is the same neighbour in every space.
-"""
-struct Index{S}
-    space::S
-end
-Index(::Type{T}) where {T} = Index{Type{T}}(T)
-
-"""
-    toindex(grid, i::Integer, sel::Index)
-
-The cell at local index `i` of `grid`, expressed in the space `sel` selects
-(a local index, a complete-grid index or a typed id).
-"""
-toindex(grid, i::Integer, ::Index{Local}) = Int(i)
-toindex(grid, i::Integer, ::Index{Global}) = _toglobal(gridrelation(grid), grid, i)::Int
+# `_resolve(grid, i, sel)`: the cell at local index `i` of `grid`, expressed as
+# `sel` asks: a local index (`LocalIndex()`), a complete-grid index
+# (`GlobalIndex()`), or an id of type `T` (`CellID{T}()`, `T` one of
+# `cellidtypes(grid)`). Internal plumbing for `neighbors(grid, i, sel)`; the
+# public spellings are `globalindex(grid, cell_id(grid, i))` and
+# `cell_id(grid, i, T)`.
+_resolve(grid, i::Integer, ::LocalIndex) = Int(i)
+_resolve(grid, i::Integer, ::GlobalIndex) = _toglobal(gridrelation(grid), grid, i)::Int
 _toglobal(::NoParent, grid, i) = Int(i)
 _toglobal(::ParentGrid, grid, i) = globalindex(grid, cell_id(grid, i))   # provider subsets (DGG PartialGrid)
 _toglobal(r::GridRelation, grid, i) = _globalindex(r, grid, i)
-toindex(grid, i::Integer, ::Index{Type{T}}) where {T} = cell_id(grid, i, T)
+_resolve(grid, i::Integer, ::CellID{T}) where {T} = cell_id(grid, i, T)
 
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
 forward_wrapped!(@__MODULE__, :indices,

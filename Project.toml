@@ -4,6 +4,7 @@ version = "0.0.1"
 authors = ["GridInterface contributors", "Rafael Schouten", "Anshul Singhvi", "Gael Forget", "Milan Klower", "Simone Silvestri"]
 
 [deps]
+DE9IM = "5483dedb-0874-478e-8d7a-8c665bf87f01"
 Extents = "411431e0-e8b7-467b-b5e0-f676ba4f2910"
 GeoInterface = "cf35fbd7-0cd7-5166-be24-54bfbe79505f"
 GeometryOpsCore = "05efe853-fabf-41c8-927e-7063c8b9f013"
@@ -22,6 +23,7 @@ SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", 
 UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "UnitSphericalGeometryCore"}
 
 [compat]
+DE9IM = "0.1"
 Extents = "0.1"
 GeoInterface = "1"
 GeometryOps = "0.1.47"

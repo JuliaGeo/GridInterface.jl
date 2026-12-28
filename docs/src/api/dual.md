@@ -16,8 +16,8 @@ Conforming
 NonConforming
 conformity
 VertexKey
-vertices_are_analytic
-vertex_numbering_is_analytic
+has_analytic_vertices
+has_analytic_vertex_numbering
 nvertices
 cell_vertices
 vertex_cells
