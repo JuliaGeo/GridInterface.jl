@@ -13,10 +13,11 @@ _sameptr(a, b) = all(abs.(a .- b) .< 1e-9)
 # A structured grid that counts the calls through the extent seam `blockextent`,
 # forwarding every face hook to the grid it wraps (a consumer with its own analytic
 # range extent, as GlobalRegridding's rasters, overrides this one function).
-struct CountingExtents{G} <: Structured.AbstractStructuredGrid
+struct CountingExtents{G}
     grid::G
     calls::Base.RefValue{Int}
 end
+Structured.@structured_quadrilateral CountingExtents
 Structured.nfaces(g::CountingExtents) = Structured.nfaces(g.grid)
 Structured.facesize(g::CountingExtents, f) = Structured.facesize(g.grid, f)
 Structured.facevertex(g::CountingExtents, f, a, b) = Structured.facevertex(g.grid, f, a, b)
@@ -35,7 +36,7 @@ end
     cube = TinyCubeSphere(3)
     @test ncells(rg) == 200 && ncells(cb) == 648 && ncells(cube) == 54
     @test best_manifold(rg) isa GOC.Planar && best_manifold(cb) isa GOC.Spherical
-    @test Structured.isstructured(rg) && Structured.isstructured(cube) && !Structured.isstructured(TinyPlanar(2, 2))
+    @test Structured.is_structured_quadrilateral_grid(rg) && Structured.is_structured_quadrilateral_grid(cube) && !Structured.is_structured_quadrilateral_grid(TinyPlanar(2, 2))
     @test cellshape(rg) isa ConvexCells && cellshape(cb) isa ConvexCells
     @test collect(cell_boundary(rg, 22)) == [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]
     @test length(cell_corners(cb, 1)) == 3 && length(cell_corners(cb, 40)) == 4     # pole corner collapsed

@@ -8,9 +8,9 @@ precomputation. Conforming single-ring grids only ([`conformity`](@ref)).
 """
 module Vertices
 
-import ..GridInterface: AbstractGrid, AbstractWrappedGrid, FuncVec, GOC, MappedVec, Planar, Spherical,
-    _fwd_args, _fwd_sig, _throw_bounds, best_manifold, check_point, fallback_ring_contains,
-    fallback_vertex_table, forward_wrapped!, ncells
+import ..GridInterface: AbstractWrappedGrid, FuncVec, GOC, MappedVec, Planar, Spherical,
+    _fwd_args, _fwd_sig, _throw_bounds, best_manifold, check_point, isgrid,
+    fallback_ring_contains, fallback_vertex_table, forward_wrapped!, ncells
 import ..Indices: OUTSIDE
 import ..Geometry: CellShape, SimpleCells, SingleRing, Tessellating, Tessellation, _coords, _near,
     cell_boundary, cell_centroid, cell_contains, cell_corners, cellshape, isglobal, tessellation

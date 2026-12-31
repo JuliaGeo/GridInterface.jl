@@ -28,7 +28,7 @@ end
 # the block's corners directly, without the divrem (the Subset constructor's range check)
 Base.first(t::TileIndices) = faceindex(t.grid, t.face, first(t.ir), first(t.jr))
 Base.last(t::TileIndices) = faceindex(t.grid, t.face, last(t.ir), last(t.jr))
-GridInterface._strictly_ascending(::TileIndices) = true
+GridInterface.is_strictly_ascending(::TileIndices) = true
 function Base.in(p::Integer, t::TileIndices)
     1 <= p <= ncells(t.grid) || return false
     f, i, j = facecell(t.grid, Int(p))
@@ -96,15 +96,29 @@ function GridInterface.chunkat(c::TileChunks, p::Integer)
     return (f == 1 ? 0 : c.offs[f-1]) + (i - 1) ÷ c.ti + 1 + ((j - 1) ÷ c.tj) * cld(ni, c.ti)
 end
 
-GridInterface.chunks(g::AbstractLatticeGrid) = TileChunks(g)
-GridInterface.chunks(g::AbstractLatticeGrid, tile::NTuple{2,Int}) = TileChunks(g, tile)
+"""
+    lattice_chunks(grid)
+    lattice_chunks(grid, tile::NTuple{2,Int})
+
+The tiles of a lattice grid as its chunks ([`TileChunks`](@ref)), of the default
+size or of `tile` cells a side. What [`@lattice`](@ref) and
+[`@structured_quadrilateral`](@ref) make of `chunks`.
+"""
+lattice_chunks(g) = TileChunks(g)
+lattice_chunks(g, tile::NTuple{2,Int}) = TileChunks(g, tile)
 
 # a tile's extent, its subtree in the grid and its own tree are the block's
 GridInterface.grid_extent(s::TileSubset) = (t = s.cells; blockextent(t.grid, t.face, t.ir, t.jr))
-GridInterface.subtree(g::AbstractLatticeGrid, t::TileIndices; leaf_capacity=Balanced()) =
-    TopDownQuadtreeCursor(g, t.face, t.ir, t.jr; leafsize=_leafsize(GridInterface._capacity(g, leaf_capacity)))
-GridInterface.subtree(g::AbstractLatticeGrid, s::TileSubset; leaf_capacity=Balanced()) =
-    subtree(g, s.cells; leaf_capacity)
+"""
+    lattice_subtree(grid, tile, leaf_capacity = Balanced())
+
+The tree of a lattice grid over one tile: the quadtree of the tile's block.
+`tile` is a [`TileIndices`](@ref) or a `Subset` at one. What [`@lattice`](@ref)
+and [`@structured_quadrilateral`](@ref) make of `subtree` for a tile.
+"""
+lattice_subtree(g, t::TileIndices, leaf_capacity=Balanced()) =
+    TopDownQuadtreeCursor(g, t.face, t.ir, t.jr; leafsize=_leafsize(GridInterface.leaf_capacity(g, leaf_capacity)))
+lattice_subtree(g, s::TileSubset, leaf_capacity=Balanced()) = lattice_subtree(g, s.cells, leaf_capacity)
 function GridInterface.treeify(s::TileSubset, n::Integer)
     t = s.cells
     return TopDownQuadtreeCursor(t.grid, t.face, t.ir, t.jr; leafsize=_leafsize(n), local_indices=true)

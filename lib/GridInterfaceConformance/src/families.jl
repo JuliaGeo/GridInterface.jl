@@ -524,12 +524,12 @@ function _check_total_area!(rep, grid, m, n, limit)
 end
 
 # ------------------------------------------------------------------ structured
-# The face hooks of a member of the structured family: cell indices are a
-# bijection with (face, i, j), and a face with axes charts its own vertices.
+# The face hooks of a lattice grid: cell indices are a bijection with
+# (face, i, j), and a face with axes charts its own vertices.
 # The seams (neighbours and fans across faces) are checked with the neighbour
 # family against a shared-vertex oracle.
 function check_structured!(rep, grid, S, rng)
-    Structured.isstructured(grid) || return
+    Structured.islattice(grid) || return
     nf = Structured.nfaces(grid)
     guarded!(rep, :identity, "structured: faceindex ∘ facecell is the identity on sampled indices; the faces tile 1:ncells") do
         bad = [k for k in S if Structured.faceindex(grid, Structured.facecell(grid, k)...) != k]
@@ -794,7 +794,7 @@ function check_neighbors!(rep, grid, m, S)
             isempty(bad), "$(length(bad)) of $(length(SS)) cells, e.g. $(first(bad, 5))"
         end
     end
-    if grid isa Structured.AbstractStructuredGrid && sh isa SingleRing
+    if Structured.is_structured_quadrilateral_grid(grid) && sh isa SingleRing
         check_seams!(rep, grid, S)
     end
     guarded!(rep, F, "rings partition the disc (k ≤ 2)") do
@@ -1099,7 +1099,12 @@ function check_subsets!(rep, grid, m, S, rng)
     F = :subsets
     rel = GridInterface.gridrelation(grid)
     if rel isa GridInterface.ParentGrid
-        P = parent(grid)
+        # a transparent wrapper's `parent` is the grid it wraps: the subset's parent is one level further
+        inner = grid
+        while inner isa GridInterface.AbstractWrappedGrid
+            inner = parent(inner)
+        end
+        P = parent(inner)
         guarded!(rep, F, "globalindex round-trips through the parent") do
             all(i -> (c = cell_id(grid, i); g = globalindex(grid, c); g isa Int && cell_id(P, g) == c), S)
         end

@@ -60,12 +60,13 @@ relative tolerance of `1e-12`, a default that reads a wrap column off by
 more than that as an open border; a provider that knows its topology should
 pass them.
 """
-struct CellBasedGrid{M<:Manifold,P<:AbstractMatrix} <: AbstractStructuredGrid
+struct CellBasedGrid{M<:Manifold,P<:AbstractMatrix}
     manifold::M
     points::P
     periodic::NTuple{2,Bool}
     collapsed::NTuple{2,Bool}
 end
+Base.broadcastable(g::CellBasedGrid) = Ref(g)
 CellBasedGrid(points::AbstractMatrix; kw...) =
     CellBasedGrid(eltype(points) <: UnitSphericalPoint ? Spherical() : Planar(), points; kw...)
 CellBasedGrid(manifold::Manifold, points::AbstractMatrix; periodic=nothing, collapsed=nothing) =
@@ -90,6 +91,7 @@ Base.@propagate_inbounds facevertex(g::CellBasedGrid, f, a, b) = g.points[a, b]
 @inline facecross(g::CellBasedGrid, f, i, j, s) =
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::CellBasedGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
+GridInterface.maxneighbors(::CellBasedGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 
 """
@@ -100,7 +102,9 @@ One lattice face with separable axes: vertex `(a, b)` is `(x[a], y[b])` on
 the plane (`Planar()`, the default) or the unit-sphere point of longitude
 `x[a]` and latitude `y[b]` on `Spherical()`. Axes ascend. Point location is
 the axis floor; block and cell extents are four reads on the plane (its
-quadtree's node extents are cheap there).
+quadtree's node extents are cheap there). On a curved manifold every read of a
+vertex computes it, so [`has_expensive_cell_geometry`](@ref GridInterface.Geometry.has_expensive_cell_geometry)
+is `true` there and [`GridAndFaceMatrices`](@ref) stores the vertices.
 
 `periodic` and `collapsed` (each an `NTuple{2,Bool}`, per axis) declare the
 seams: a periodic axis closes on itself (longitude spanning 360°), a
@@ -110,13 +114,21 @@ and `y` collapses at an end reaching `±90`; a plane has neither. That
 default reads a span off by more than the tolerance as an open border; a
 provider that knows its topology should pass them.
 """
-struct RegularGrid{M<:Manifold,DX,DY} <: AbstractStructuredGrid
+struct RegularGrid{M<:Manifold,DX,DY}
     manifold::M
     x::DX
     y::DY
     periodic::NTuple{2,Bool}
     collapsed::NTuple{2,Bool}
+    # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
+    distinct::Bool
+    RegularGrid(manifold::M, x::DX, y::DY, periodic::NTuple{2,Bool}, collapsed::NTuple{2,Bool}) where {M<:Manifold,DX,DY} =
+        new{M,DX,DY}(manifold, x, y, periodic, collapsed, _distinct(x) && _distinct(y))
 end
+# The test `Corners` makes of a planar cell's sides, made once of the axis: both orders, as the ring runs both ways.
+_distinct(x) = all(k -> !_nearaxis(x[k], x[k+1]) && !_nearaxis(x[k+1], x[k]), 1:length(x)-1)
+_nearaxis(a, b) = GridInterface.Geometry._nearcoord(Float64(a), Float64(b))
+Base.broadcastable(g::RegularGrid) = Ref(g)
 RegularGrid(x, y; kw...) = RegularGrid(Planar(), x, y; kw...)
 RegularGrid(manifold::Manifold, x, y; periodic=nothing, collapsed=nothing) =
     RegularGrid(manifold, x, y,
@@ -135,6 +147,7 @@ _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
 @inline facecross(g::RegularGrid, f, i, j, s) =
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
+GridInterface.maxneighbors(::RegularGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 has_faceaxes(::RegularGrid, f) = true
 faceaxes(g::RegularGrid, f) = (g.x, g.y)
@@ -146,10 +159,16 @@ faceperiod(g::RegularGrid, f) = _axisperiod(g.manifold)
 # a spherical lon/lat grid spanning 360° × 180° covers the sphere
 GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
     last(g.x) - first(g.x) >= 360 && first(g.y) <= -90 && last(g.y) >= 90
-function _blockextent(::Planar, g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int})
-    return Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
+# A block of a planar axis pair is four reads. This is the hook, so a wrapper sees that the grid answers it itself.
+blockextent(g::RegularGrid{Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
+    Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
+# A planar cell with distinct axis values has four sides: the ring needs no test of them.
+@inline function _corners(g::RegularGrid{Planar}, f, i, j)
+    c = _lattice_corners(g, f, i, j)
+    return g.distinct ? Corners{eltype(c)}(c, (1, 2, 3, 4), 4) : Corners(c)
 end
-_cellextent(m::Planar, g::RegularGrid, f, i, j) = _blockextent(m, g, f, i:i, j:j)
+# On a curved manifold every vertex is computed from its longitude and latitude.
+GridInterface.has_expensive_cell_geometry(g::RegularGrid) = iscurved(g.manifold)
 
 """
     ExplicitPolygonGrid(manifold, polygons::AbstractMatrix)
@@ -159,10 +178,11 @@ cell indices, tiles and the quadtree; its cells are the polygons as given
 (`GeneralCells`: [`cell_geometry`](@ref GridInterface.Geometry.cell_geometry), no
 lattice ring, no `facevertex`), with geometric fallbacks for everything else.
 """
-struct ExplicitPolygonGrid{M<:Manifold,P<:AbstractMatrix} <: AbstractLatticeGrid
+struct ExplicitPolygonGrid{M<:Manifold,P<:AbstractMatrix}
     manifold::M
     polygons::P
 end
+Base.broadcastable(g::ExplicitPolygonGrid) = Ref(g)
 GOC.best_manifold(g::ExplicitPolygonGrid) = g.manifold
 nfaces(::ExplicitPolygonGrid) = 1
 @inline faceindex(g::ExplicitPolygonGrid, f, i, j) = _colmajor_index(g, i, j)

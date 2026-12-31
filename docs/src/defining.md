@@ -4,9 +4,9 @@ CurrentModule = GridInterface
 
 # Defining a grid
 
-To make your grid type work with GridInterface you define four methods: how many
-cells it has, what manifold it lives on, what shape its cells are, and the
-geometry of one cell. With GeometryOps loaded that is enough for the rest of
+To make your grid type work with GridInterface you declare it a grid and define
+four methods: how many cells it has, what manifold it lives on, what shape its
+cells are, and the geometry of one cell. With GeometryOps loaded that is enough for the rest of
 the package (areas, point location, neighbours, spatial trees, subsets,
 regridding) to work on your grid. Everything else on this page is optional: a
 family of methods you write when you want something faster, or something the
@@ -40,8 +40,8 @@ the thing itself (`isgrid`, `iscellid`, `isglobal`). Everything else is
 With GeometryOps loaded (`import GeometryOps` in the session; loading
 ConservativeRegridding does it too), define:
 
-1. `MyGrid <: AbstractGrid`, or `GridInterface.isgrid(::MyGrid) = true` when the
-   type already has a supertype elsewhere.
+1. [`isgrid`](@ref)`(::MyGrid) = true`. There is no supertype to subtype, so the
+   type keeps whatever supertype it has elsewhere.
 2. [`ncells`](@ref)`(grid)`: the number of cells, in O(1).
 3. [`best_manifold`](@ref)`(grid)`: `Planar()` or `Spherical(radius = r)`,
    returned from a field of the grid (see below).
@@ -80,8 +80,8 @@ declare which kind. Declare the strongest value that is true of every cell:
 `cell_boundary(grid, i)` returns the exterior ring of cell `i`:
 counter-clockwise, **unclosed** (the first point is not repeated at the end),
 with points on the manifold. Return a small fixed-size vector (`SmallVector`,
-available as `GridInterface.SmallVector`, or an `SVector`) rather than a `Vector`, and
-sweeps over the grid allocate nothing. `cell_geometry` is then derived from it.
+available as `GridInterface.SmallVector`, or an `SVector`) rather than a `Vector`:
+sweeps over the grid then allocate nothing, which the conformance suite checks. `cell_geometry` is then derived from it.
 `cell_geometry(grid, i)` returns any GeoInterface polygon or multipolygon.
 
 ### Planar or spherical
@@ -90,8 +90,8 @@ On `Planar()` a point is anything GeoInterface reads as a point, such as an
 `(x, y)` tuple. On `Spherical(radius = r)` every point is a
 `UnitSphericalPoint` and every extent a `SphericalCap`; GridInterface refuses
 other types up front. Convert longitude and latitude with GeometryOps'
-`UnitSphereFromGeographic()((lon, lat))`. The radius is the grid's area unit:
-`cell_area` is in units of `r²`, and the cells of a global grid sum to `4πr²`.
+`UnitSphereFromGeographic()((lon, lat))`. Areas are in units of
+`r²`, so the cells of a global grid sum to `4πr²`.
 
 A grid that defines only `cell_extent` and no cell geometry still gets a tree,
 `subtree` and candidate queries, but nothing that reads a polygon.
@@ -112,12 +112,12 @@ takes any `Manifold`.
 ## A worked example
 
 A global longitude/latitude grid stored as two vectors of vertex coordinates,
-with the four required methods and nothing else:
+with the declaration, the four required methods and nothing else:
 
 ```julia
 using GridInterface
 using GridInterface: SmallVector
-import GridInterface: ncells, best_manifold, cellshape, cell_boundary
+import GridInterface: isgrid, ncells, best_manifold, cellshape, cell_boundary
 import GeometryOps as GO
 
 # Cell (a, b) spans lon[a]..lon[a+1] and lat[b]..lat[b+1], in degrees.
@@ -125,13 +125,14 @@ import GeometryOps as GO
 # Longitudes and latitudes only mean something on a sphere, so the manifold
 # is restricted to `Spherical`. The default is `Spherical()` as GeometryOpsCore
 # constructs it.
-struct LonLatGrid{R<:AbstractVector{Float64},M<:GO.Spherical} <: AbstractGrid
+struct LonLatGrid{R<:AbstractVector{Float64},M<:GO.Spherical}
     lon::R
     lat::R
     manifold::M
 end
 LonLatGrid(lon, lat) = LonLatGrid(lon, lat, GO.Spherical())
 
+isgrid(::LonLatGrid) = true
 ncells(g::LonLatGrid) = (length(g.lon) - 1) * (length(g.lat) - 1)
 best_manifold(g::LonLatGrid) = g.manifold
 cellshape(::LonLatGrid) = ConvexCells()
@@ -177,6 +178,10 @@ many points, build it once and pass the pair wherever the grid is accepted:
 gt = GridInterface.GridAndTree(g)
 cellat(gt, p)     # descends the stored tree
 ```
+
+A grid is an ordinary value, so broadcasting iterates it. To write
+`cell_area.(g, 1:ncells(g))`, also define
+`Base.broadcastable(g::LonLatGrid) = Ref(g)`, or pass `Ref(g)`.
 
 This particular grid is also available ready-made, with analytic point location
 and neighbours, as `Structured.RegularGrid(GO.Spherical(radius = 1.0), lon, lat)`.
@@ -291,7 +296,7 @@ approximation of curved edges.
 | [`cellsize`](@ref)`(grid)` | Accelerates | the square root of the mean area of up to 64 sampled cells |
 | [`edgekind`](@ref)`(grid)` | Declares | `GeodesicEdges()`: boundary points joined by geodesics are the exact cell |
 | [`cell_corners`](@ref)`(grid, i)` | If you opt in | the boundary with repeated points removed; a grid declaring [`CurvedEdges`](@ref) defines it to return the true corners without the densification points |
-| [`has_expensive_cell_geometry`](@ref)`(grid)` | Declares | `false`: consumers do not memoise polygons |
+| [`has_expensive_cell_geometry`](@ref)`(grid)` | Declares | `false`: consumers read the polygon each time; when `true` they may wrap the grid in [`GridAndFaceMatrices`](@ref GridInterface.Structured.GridAndFaceMatrices) (structured) or [`GridAndGeometry`](@ref) |
 | [`isglobal`](@ref)`(grid)` | Declares | `false`: the grid is not assumed to cover the sphere |
 | [`tessellation`](@ref)`(grid)` | Declares | `Tessellating()`; declare `Overlapping()` if cells may overlap |
 
@@ -325,7 +330,7 @@ a [`GridAndTree`](@ref).
 
 | method | tag | if you leave it out |
 |---|---|---|
-| [`treeify`](@ref)`(grid, n::Integer)` | Accelerates (Required standalone) | an STR R-tree over `cell_extent` with `n` entries per node |
+| [`treeify`](@ref)`(grid, n::Integer)` | Accelerates (Required standalone) | an STR R-tree with `n` entries per node, over the `cell_extent` boxes on the plane and the cells' polygon boxes on the sphere |
 | [`leaf_capacity`](@ref)`(grid, hint)` | Accelerates | 4 cells per leaf for `Balanced()`, 8 for `ForSweeps()`, 1 for `ForQueries()` |
 | [`index_span`](@ref)`(node)`, on your node type | Accelerates | `nothing`: [`subtree`](@ref) cannot skip a node by its index range and visits it |
 
@@ -394,7 +399,7 @@ With analytic keys, the dense functions are [`nvertices`](@ref),
 
 ### Subsets, chunks and wrappers
 
-These live in `GridInterface.Subsets`; `GridAndTree` is in `GridInterface.Trees`, `GridAndVertices` in `GridInterface.Vertices`, and `gridrelation` and `parentindices` in `GridInterface.Indices`.
+These live in `GridInterface.Subsets`; `GridAndTree` is in `GridInterface.Trees`, `GridAndVertices` in `GridInterface.Vertices`, `GridAndGeometry` in `GridInterface.Geometry`, `GridAndFaceMatrices` in `GridInterface.Structured`, and `gridrelation` and `parentindices` in `GridInterface.Indices`.
 
 Opt in when your data is stored in blocks (tiles, chunks of a disk array) or
 your package already has its own subset type.
@@ -410,16 +415,37 @@ A subset type of your own answers [`gridrelation`](@ref) with
 [`parentindices`](@ref) and `globalindex` then follow from the ids.
 
 The wrappers ([`GridAndTree`](@ref), [`GridAndVertices`](@ref),
-[`mockchunks`](@ref)) are for the caller, not the implementer: they hold a
-tree, a vertex table or a different chunking for any grid. A pass-through type
-of your own may subtype [`AbstractWrappedGrid`](@ref), but never has to.
+[`GridAndGeometry`](@ref), [`GridAndFaceMatrices`](@ref GridInterface.Structured.GridAndFaceMatrices),
+[`mockchunks`](@ref)) are for the caller, not the implementer. They hold a tree,
+a vertex table, the polygon of every cell, the lattice vertices of a structured
+grid or a different chunking. A pass-through type of your own may subtype
+[`AbstractWrappedGrid`](@ref), but does not have to.
+
+### Objects that are not grids
+
+A package often has objects that carry a grid without being one: a field, or a
+native grid type that needs a provider struct. Give those a method of
+[`gridify`](@ref), which returns the GridInterface grid for its argument:
+
+```julia
+GridInterface.gridify(field::MyField) = field.grid
+GridInterface.gridify(native::TheirGrid) = MyProvider(native)
+```
+
+A consumer calls `gridify` once on each input. A grid is returned as it is, and
+anything without a method throws an `ArgumentError`.
 
 ## The shortcut for lattice grids
 
 If your grid is a logically rectangular lattice, or several of them (a raster,
-a curvilinear ocean grid, a cubed sphere), subtype
-[`Structured.AbstractStructuredGrid`](@ref GridInterface.Structured.AbstractStructuredGrid)
-and define the lattice instead of the cells:
+a curvilinear ocean grid, a cubed sphere), write
+[`Structured.@structured_quadrilateral`](@ref GridInterface.Structured.@structured_quadrilateral)
+after the struct and define the lattice instead of the cells:
+
+```julia
+struct MyGrid ... end
+Structured.@structured_quadrilateral MyGrid
+```
 
 | method | what it says |
 |---|---|
@@ -429,17 +455,23 @@ and define the lattice instead of the cells:
 | [`Structured.nfaces`](@ref GridInterface.Structured.nfaces)`(grid)` | only with several faces (default 1) |
 | [`Structured.facecross`](@ref GridInterface.Structured.facecross)`(grid, f, i, j, side)` | optional: the seams (a periodic longitude, cube edges); without it every face border is a boundary |
 
-From these you get `ncells`, `cellshape` (`ConvexCells()`), `cell_boundary`,
-`cell_corners`, `cell_extent`, a quadtree from `treeify`, tile chunks,
-analytic neighbours with their winding and bounds, and analytic vertex keys.
+The macro makes `MyGrid` a grid and defines `ncells`, `cellshape`
+(`ConvexCells()`), `cell_boundary`, `cell_corners`, `cell_extent`, a quadtree
+from `treeify`, tile chunks, analytic neighbours with their winding and bounds,
+analytic vertex keys and `cellat`. These are ordinary methods on `MyGrid`, each
+one line that calls a named function such as
+[`Structured.structured_neighbors`](@ref GridInterface.Structured.structured_neighbors).
+`Structured.STRUCTURED_VERBS` names the verbs. To write your own method for one,
+list it: `Structured.@structured_quadrilateral MyGrid except = (cellshape,)`.
+
 Separable coordinates add the axis hooks
 ([`Structured.has_faceaxes`](@ref GridInterface.Structured.has_faceaxes) and
 friends) for analytic point location, [`Structured.facefan`](@ref GridInterface.Structured.facefan)
 covers poles, and [`Structured.blockextent`](@ref GridInterface.Structured.blockextent)
 gives closed-form extents. A lattice that stores whole polygons instead of
-shared vertices subtypes
-[`Structured.AbstractLatticeGrid`](@ref GridInterface.Structured.AbstractLatticeGrid)
-and defines `cell_geometry`. Ready-made grids:
+shared vertices uses
+[`Structured.@lattice`](@ref GridInterface.Structured.@lattice) and defines
+`cell_geometry`. Ready-made grids:
 [`Structured.RegularGrid`](@ref GridInterface.Structured.RegularGrid),
 [`Structured.CellBasedGrid`](@ref GridInterface.Structured.CellBasedGrid) and
 [`Structured.ExplicitPolygonGrid`](@ref GridInterface.Structured.ExplicitPolygonGrid).

@@ -39,6 +39,21 @@ tessellation
 cell_contains
 ```
 
+## Stored polygons
+
+[`GridAndGeometry`](@ref) pairs a grid with the polygon of every cell, computed
+once. It is for a consumer that reads each polygon many times from a grid whose
+[`has_expensive_cell_geometry`](@ref) is `true`. A structured grid stores its
+vertices instead, in a [`GridAndFaceMatrices`](@ref GridInterface.Structured.GridAndFaceMatrices).
+[`PolygonVectorGrid`](@ref) is a vector of polygons as a grid. It reads the
+polygons once to tell whether they are all convex, so that convex polygons are
+clipped as convex cells; its `cellshape` keyword skips the read.
+
+```@docs
+GridAndGeometry
+PolygonVectorGrid
+```
+
 ## Internals
 
 ```@docs

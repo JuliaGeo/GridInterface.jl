@@ -1,14 +1,15 @@
 # ===========================================================================
 # Transparent wrappers, the shared part: their supertype and the forwarding
 # registry. A wrapper is a grid plus something the caller holds for it (a tree,
-# a chunking, a vertex table). Cell indices are unchanged, so every verb
+# a chunking, a vertex table, the cells' polygons). Cell indices are unchanged, so every verb
 # forwards to the parent once and a wrapper overrides the one or two verbs it
 # changes. Each API family declares at the end of its own file which of its
 # verbs a wrapper forwards (`forward_wrapped!`), so no file names another
 # family's verbs. The concrete wrappers live with their families:
 # `GridAndTree` (Trees, tree.jl), `ChunkedGrid` (Subsets, subsets.jl),
-# `GridAndVertices` (Vertices, dual.jl). `Subset` and `DualGrid` remap
-# indices: not wrappers.
+# `GridAndVertices` (Vertices, dual.jl), `GridAndGeometry` (Geometry,
+# stored_geometry.jl), `GridAndFaceMatrices` (Structured, face_matrices.jl).
+# `Subset` and `DualGrid` remap indices: not wrappers.
 #
 # Caches are owned by the caller through these: GridInterface holds no global
 # state, and a fallback that needs a tree or a vertex table builds it per call
@@ -19,7 +20,8 @@
     abstract type AbstractWrappedGrid
 
 Supertype of GridInterface's transparent wrappers ([`GridAndTree`](@ref),
-[`ChunkedGrid`](@ref), [`GridAndVertices`](@ref)): a grid with the same
+[`ChunkedGrid`](@ref), [`GridAndVertices`](@ref), [`GridAndGeometry`](@ref),
+[`GridAndFaceMatrices`](@ref GridInterface.Structured.GridAndFaceMatrices)): a grid with the same
 cell indices as `parent(g)` plus something the caller holds for it. Every verb in
 [`WRAPPED_VERBS`](@ref) forwards to `parent(g)`; a subtype defines
 `Base.parent` and overrides what it changes. Each API family defines its own
@@ -30,6 +32,17 @@ have to.
 abstract type AbstractWrappedGrid end
 isgrid(::AbstractWrappedGrid) = true
 Base.broadcastable(g::AbstractWrappedGrid) = Ref(g)
+
+# Whether `f(grid, ::T)` is GridInterface's generic method: on `grid` itself, or
+# on the grid under wrappers that only forward `f`. A wrapper that holds what
+# the generic method reads asks this once, when it is built.
+function _isfallback(f, grid, ::Type{T}) where {T}
+    slot = Base.unwrap_unionall(which(f, Tuple{typeof(grid),T}).sig).parameters[2]
+    slot === Any && return true
+    return slot === AbstractWrappedGrid && _isfallback(f, parent(grid), T)
+end
+# Whether the tree of `grid` is GridInterface's R-tree over the whole grid. Defined in tree.jl.
+function _has_fallback_tree end
 
 # Ordered `(family, verb, argument types after the grid)` triples. Filled only
 # by `forward_wrapped!` at top level while the package's files are included,

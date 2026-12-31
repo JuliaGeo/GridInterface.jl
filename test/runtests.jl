@@ -401,10 +401,10 @@ end
     grids = (("TopDownQuadtreeCursor", RegularGrid(collect(0.0:1.0:24.0), collect(0.0:1.0:6.0))),
              ("FaceRootTree", TinyCubeSphere(4)), ("R-tree", TinyPlanar(7, 5)))
     for (name, g) in grids, cs in cellsets(g), hint in (ForQueries(), Balanced(), ForSweeps())
-        cells = collect(Int, cs isa GridInterface.AbstractGrid ? parentindices(cs) : cs)
+        cells = collect(Int, isgrid(cs) ? parentindices(cs) : cs)
         name == "R-tree" && isempty(cells) && continue      # an R-tree over no cells does not build
         @test laws(subtree(g, cs; leaf_capacity=hint), cells, g, identity)
-        cs isa GridInterface.AbstractGrid && continue
+        isgrid(cs) && continue
         # (e) a subset's own tree emits its local indices, which name the parent's cells
         s = subset(g, cells)
         @test laws(treeify(s; leaf_capacity=hint), collect(1:length(cells)), g, k -> cells[k])
@@ -419,10 +419,34 @@ end
     @test STI.isleaf(subtree(rg, [3, 4]).node) == STI.isleaf(subtree(rg, 3:4).node)
 end
 
+@testset "is_strictly_ascending" begin
+    asc = GridInterface.is_strictly_ascending
+    @test Base.ispublic(GridInterface, :is_strictly_ascending) && !Base.isexported(GridInterface, :is_strictly_ascending)
+    @test Docs.hasdoc(GridInterface, :is_strictly_ascending)
+    @test asc(3:9) && asc(1:0) && asc(Base.OneTo(4)) && asc(Int[]) && asc([5]) && asc([1, 2, 9])
+    @test !asc([1, 1, 2]) && !asc([2, 1]) && !asc([1, 3, 2])
+    @test asc(GridInterface.RangeCat([1:3, 5:6])) && !asc(GridInterface.RangeCat([1:3, 3:6])) && !asc(GridInterface.RangeCat([5:6, 1:3]))
+    g = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))
+    tile = parentindices(chunks(g, (8, 8))[3])
+    @test tile isa Structured.TileIndices && asc(tile) && asc(collect(tile))
+    @test which(asc, Tuple{typeof(tile)}).sig.parameters[2] <: Structured.TileIndices   # its own method, no scan
+    # a custom index vector promises the order and skips the scan
+    @test asc(Promised(4)) && @allocated(asc(Promised(10^6))) == 0
+    @test parentindices(Subset(g, Promised(4))) isa Promised
+    @test_throws ArgumentError Subset(g, [2, 1])
+end
+
 @testset "intents and wrappers" begin
     maxleaf(t) = STI.isleaf(t) ? length(STI.child_indices_extents(t)) : maximum(maxleaf, STI.getchild(t); init=0)
     g = RegularGrid(collect(0.0:1.0:16.0), collect(0.0:1.0:16.0))   # its own quadtree, intents tuned
     @test leaf_capacity(g, Balanced()) == 4 && leaf_capacity(g, ForSweeps()) == 16 && leaf_capacity(g, ForQueries()) == 4
+    # an integer is the leaf size itself, on a grid, a wrapper and a subset alike
+    for grid in (g, GridAndTree(g), subset(g, 1:8), PolygonVectorGrid(GOC.Planar(), [cell_geometry(g, k) for k in 1:4]))
+        @test leaf_capacity(grid, 7) === 7 && leaf_capacity(grid, Int32(7)) === 7 && leaf_capacity(grid, 0x07) === 7
+        @test only(Base.return_types(leaf_capacity, (typeof(grid), Int32))) === Int
+    end
+    @test hasmethod(leaf_capacity, Tuple{Any,Integer}) && !isdefined(GridInterface.Trees, :_capacity)
+    @test subtree(g, 5:40; leaf_capacity=Int32(3)).node isa typeof(treeify(g, 3))
     ts = treeify(g; leaf_capacity=ForSweeps())
     @test ts isa Structured.TopDownQuadtreeCursor && ts isa typeof(treeify(g, 16))
     @test maxleaf(ts) <= leaf_capacity(g, ForSweeps()) && leaves(ts) == 1:ncells(g)
@@ -451,7 +475,7 @@ end
     end
     @test treeify(gt) === t && treeify(GridAndTree(g; leaf_capacity=ForSweeps())) isa typeof(ts)
     @test split_weight(gt) == split_weight(t) && subtree_indices(gt) == subtree_indices(t)
-    @test gt isa AbstractWrappedGrid && !(gt isa AbstractGrid) && isgrid(gt) && parent(gt) === g
+    @test gt isa AbstractWrappedGrid && isgrid(gt) && parent(gt) === g
     @test isgrid(g) && !isgrid(1) && !isgrid(TinyPlanar) && iscellid(PlanarCell(1, 0)) && !iscellid(3)
     @test grid_extent(gt) == grid_extent(g) && cellat(gt, (3.3, 7.7)) == cellat(g, (3.3, 7.7))
     # the specific methods win over the forwarding loop
@@ -532,8 +556,14 @@ end
 
 include("structured.jl")
 include("structured_defaults.jl")
+include("structured_foreign.jl")
+include("stored_geometry.jl")
+include("face_matrices.jl")
+include("fallback_rtree.jl")
 include("structured_corners.jl")
+include("cell_reads.jl")
 include("streaming_extents.jl")
 include("defaults_and_errors.jl")
+include("dimensionaldata.jl")
 
 end

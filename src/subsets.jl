@@ -18,7 +18,7 @@ itself never reads it.
 Three index spaces: local (`1:ncells(s)`), parent ([`parentindices`](@ref)),
 complete ([`globalindex`](@ref)).
 """
-struct Subset{G,V<:AbstractVector{Int},R} <: AbstractGrid
+struct Subset{G,V<:AbstractVector{Int},R}
     parent::G
     cells::V
     root::R
@@ -27,12 +27,14 @@ struct Subset{G,V<:AbstractVector{Int},R} <: AbstractGrid
         if !isempty(cells)
             (1 <= first(cells) && last(cells) <= n) ||
                 throw(ArgumentError("subset indices must lie in 1:$n"))
-            _strictly_ascending(cells) ||
+            is_strictly_ascending(cells) ||
                 throw(ArgumentError("subset indices must be strictly ascending"))
         end
         return new{G,V,R}(parent, cells, root)
     end
 end
+isgrid(::Subset) = true
+Base.broadcastable(s::Subset) = Ref(s)
 
 """
     subset(grid, cells)
@@ -149,11 +151,17 @@ end
 # other subset through `parentindices`.
 function subtree(grid, s::Subset; leaf_capacity=Balanced())
     parent(s) === grid || return subtree(grid, parentindices(s); leaf_capacity)
-    n = _capacity(grid, leaf_capacity)
+    n = Trees.leaf_capacity(grid, leaf_capacity)
     t = own_tree(grid, n)
     t === nothing && return fallback_subtree(best_manifold(grid), grid, s.cells, n)
     return MaskedCursor{false}(t, s.cells)
 end
+
+# A subset leaves its extents and its tree to GridInterface exactly where its parent does.
+_isfallback(f::Union{typeof(cell_extent),typeof(treeify)}, s::Subset, ::Type{T}) where {T} =
+    _isfallback(f, s.parent, T)
+subtree(g::GridAndGeometry, s::Subset; leaf_capacity=Balanced()) = g.fallback_tree ?
+    invoke(subtree, Tuple{Any,Subset}, g, s; leaf_capacity) : subtree(parent(g), s; leaf_capacity)
 
 # A subset's own tree is its parent's, restricted, emitting the subset's
 # local indices; a parent with no tree of its own leaves the subset its R-tree.

@@ -13,9 +13,11 @@ SpatialTreeInterface = "bf42099b-6274-40f2-a94d-272408263a4f"
 UnitSphericalGeometryCore = "374d2b58-edf9-4f97-868a-42ae1c074d0a"
 
 [weakdeps]
+DimensionalData = "0703355e-b756-11e9-17c0-8b28908087d0"
 GeometryOps = "3251bfac-6a57-4b6d-aa61-ac1fef2975ab"
 
 [extensions]
+GridInterfaceDimensionalDataExt = "DimensionalData"
 GridInterfaceGeometryOpsExt = "GeometryOps"
 
 [sources]
@@ -24,9 +26,10 @@ UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.g
 
 [compat]
 DE9IM = "0.1"
+DimensionalData = "0.30"
 Extents = "0.1"
 GeoInterface = "1"
-GeometryOps = "0.1.47"
+GeometryOps = "0.1.48"
 GeometryOpsCore = "0.1.12"
 SmallCollections = "0.6.3"
 SpatialTreeInterface = "1"

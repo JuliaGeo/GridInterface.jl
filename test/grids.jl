@@ -22,10 +22,11 @@ Base.@propagate_inbounds Base.getindex(r::SRing, i::Int) = r.pts[i]
 # 1. The minimal planar grid: nx × ny unit squares, column-major. Only the
 #    required set: ncells, best_manifold, cellshape, cell_boundary.
 # ---------------------------------------------------------------------------
-struct TinyPlanar <: GridInterface.AbstractGrid
+struct TinyPlanar
     nx::Int
     ny::Int
 end
+GridInterface.isgrid(::TinyPlanar) = true
 GridInterface.ncells(g::TinyPlanar) = g.nx * g.ny
 GOC.best_manifold(::TinyPlanar) = GOC.Planar()
 GridInterface.cellshape(::TinyPlanar) = GridInterface.ConvexCells()
@@ -39,9 +40,10 @@ end
 # 2. A polygon bag: GeneralCells, overlapping (two overlapping squares, a
 #    square with a hole, a two-part multipolygon).
 # ---------------------------------------------------------------------------
-struct PolygonBag <: GridInterface.AbstractGrid
+struct PolygonBag
     geoms::Vector{Any}
 end
+GridInterface.isgrid(::PolygonBag) = true
 function PolygonBag()
     sq(x0, y0, s) = [(x0, y0), (x0 + s, y0), (x0 + s, y0 + s), (x0, y0 + s), (x0, y0)]
     holey = GI.Polygon([GI.LinearRing(sq(10.0, 0.0, 4.0)), GI.LinearRing(reverse(sq(11.0, 1.0, 2.0)))])
@@ -60,9 +62,10 @@ GridInterface.cell_geometry(b::PolygonBag, i::Integer) = b.geoms[i]
 #    face-major, column-major within a face.
 # ---------------------------------------------------------------------------
 using GridInterface.Structured
-struct TinyCubeSphere <: Structured.AbstractStructuredGrid
+struct TinyCubeSphere
     n::Int
 end
+@structured_quadrilateral TinyCubeSphere
 const _FACES = (((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((-1, 0, 0), (0, 0, 1), (0, 1, 0)),
                 ((0, 1, 0), (0, 0, 1), (1, 0, 0)), ((0, -1, 0), (1, 0, 0), (0, 0, 1)),
                 ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, 0, -1), (0, 1, 0), (1, 0, 0)))
@@ -122,10 +125,11 @@ struct PlanarCell <: GridInterface.AbstractCellID
     iy::Int32
 end
 Base.isless(a::PlanarCell, b::PlanarCell) = isless((a.iy, a.ix), (b.iy, b.ix))
-struct IdPlanar <: GridInterface.AbstractGrid
+struct IdPlanar
     nx::Int
     ny::Int
 end
+GridInterface.isgrid(::IdPlanar) = true
 GridInterface.ncells(g::IdPlanar) = g.nx * g.ny
 GOC.best_manifold(::IdPlanar) = GOC.Planar()
 GridInterface.cellshape(::IdPlanar) = GridInterface.ConvexCells()
@@ -142,10 +146,11 @@ GridInterface.cell_area(g::IdPlanar, i::Integer) = (1 <= i <= GridInterface.ncel
 # 5. The four-method spherical grid: lon/lat cells with great-circle edges.
 #    Pole cells repeat the pole point (their corners collapse to three).
 # ---------------------------------------------------------------------------
-struct MinLonLat <: GridInterface.AbstractGrid
+struct MinLonLat
     nlon::Int
     nlat::Int
 end
+GridInterface.isgrid(::MinLonLat) = true
 GridInterface.ncells(g::MinLonLat) = g.nlon * g.nlat
 GOC.best_manifold(::MinLonLat) = GOC.Spherical(; radius=1.0)
 GridInterface.cellshape(::MinLonLat) = GridInterface.SimpleCells()
@@ -159,7 +164,8 @@ function GridInterface.cell_boundary(g::MinLonLat, i::Integer)
 end
 
 # The same grid handing out lon/lat tuples on a spherical manifold: refused.
-struct TupleLonLat <: GridInterface.AbstractGrid end
+struct TupleLonLat end
+GridInterface.isgrid(::TupleLonLat) = true
 GridInterface.ncells(::TupleLonLat) = 4
 GOC.best_manifold(::TupleLonLat) = GOC.Spherical(; radius=1.0)
 GridInterface.cellshape(::TupleLonLat) = GridInterface.SimpleCells()
@@ -171,7 +177,8 @@ GridInterface.cell_boundary(::TupleLonLat, i::Integer) =
 #    vertices) answering the dense vertex verbs from arrays. Its numbering is
 #    analytic, so nothing is built for it and its keys are derived.
 # ---------------------------------------------------------------------------
-struct ExplicitQuads <: GridInterface.AbstractGrid end
+struct ExplicitQuads end
+GridInterface.isgrid(::ExplicitQuads) = true
 const _EQ_CELLS = ([1, 2, 5, 4], [2, 3, 6, 5], [4, 5, 8, 7], [5, 6, 9, 8])
 # fans CCW; open fans from the boundary edge where the fan starts
 const _EQ_FANS = ([1], [2, 1], [2], [1, 3], [4, 3, 1, 2], [4, 2], [3], [3, 4], [4])
@@ -188,7 +195,8 @@ GridInterface.vertex_point(::ExplicitQuads, v::Integer) = (Float64((v - 1) % 3),
 GridInterface.vertex_isopen(::ExplicitQuads, v::Integer) = v != 5
 
 # The same declaration without the methods: every dense verb is a provider error.
-struct ForgetfulQuads <: GridInterface.AbstractGrid end
+struct ForgetfulQuads end
+GridInterface.isgrid(::ForgetfulQuads) = true
 GridInterface.ncells(::ForgetfulQuads) = 4
 GOC.best_manifold(::ForgetfulQuads) = GOC.Planar()
 GridInterface.cellshape(::ForgetfulQuads) = GridInterface.ConvexCells()
@@ -199,10 +207,11 @@ GridInterface.has_analytic_vertex_numbering(::ForgetfulQuads) = true
 # 7. Analytic keys, no numbering: TinyPlanar's lattice naming its vertices by
 #    their lowest cell. The dense numbering is derived (VertexNumbering).
 # ---------------------------------------------------------------------------
-struct KeyedPlanar <: GridInterface.AbstractGrid
+struct KeyedPlanar
     nx::Int
     ny::Int
 end
+GridInterface.isgrid(::KeyedPlanar) = true
 GridInterface.ncells(g::KeyedPlanar) = g.nx * g.ny
 GOC.best_manifold(::KeyedPlanar) = GOC.Planar()
 GridInterface.cellshape(::KeyedPlanar) = GridInterface.ConvexCells()
@@ -223,3 +232,11 @@ function GridInterface.vertex_cells(g::KeyedPlanar, key::GridInterface.VertexKey
     start = something(findfirst(j -> inside(quads[j]) && !inside(quads[mod1(j - 1, 4)]), 1:4), 1)
     return [q[1] + g.nx * q[2] + 1 for q in (quads[mod1(start + j, 4)] for j in 0:3) if inside(q)]
 end
+
+# An index vector that is ascending by construction and says so.
+struct Promised <: AbstractVector{Int}
+    n::Int
+end
+Base.size(p::Promised) = (p.n,)
+Base.getindex(p::Promised, k::Int) = 2k
+GridInterface.is_strictly_ascending(::Promised) = true

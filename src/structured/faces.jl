@@ -5,32 +5,33 @@
 # ===========================================================================
 
 """
-    AbstractLatticeGrid <: AbstractGrid
+    islattice(grid) -> Bool
 
-Rectangular storage faces with indexing, tile chunks and a quadtree. Geometry,
-neighbours and point location use the ordinary GridInterface contract.
+Whether `grid` stores its cells in rectangular faces: it answers
+[`facesize`](@ref), and its cell indices, tile chunks and quadtree follow. An
+instance trait, `false` by default. [`@lattice`](@ref) and
+[`@structured_quadrilateral`](@ref) define it for a type.
 """
-abstract type AbstractLatticeGrid <: AbstractGrid end
-"""
-    AbstractStructuredGrid <: AbstractLatticeGrid
+islattice(grid) = false
 
-Shared-vertex lattice geometry. Implement `best_manifold`, `facevertex` and
-`facesize`. One face and column-major indexing are defaults; providers may
-override `nfaces`, `faceindex` and `facecell`. Cells default to `ConvexCells`; seams and optional axis
-hooks derive analytic neighbours, vertex keys and point location.
 """
-abstract type AbstractStructuredGrid <: AbstractLatticeGrid end
+    is_structured_quadrilateral_grid(grid) -> Bool
 
-"Whether `g` has rectangular storage faces (an [`AbstractLatticeGrid`](@ref))."
-isstructured(g) = g isa AbstractLatticeGrid
+Whether the cells of `grid` are quadrilaterals on a shared vertex lattice: a
+face of `ni × nj` cells has `(ni+1) × (nj+1)` vertices, read through
+[`facevertex`](@ref), and a cell takes its four corners from them. An instance
+trait, `false` by default. [`@structured_quadrilateral`](@ref) defines it for a
+type. Such a grid is a lattice grid ([`islattice`](@ref)).
+"""
+is_structured_quadrilateral_grid(grid) = false
 
 """
     nfaces(grid) -> Int
 
 Number of lattice faces (1 for a raster, 6 for a cubed sphere).
-Defaults to `1` for [`AbstractLatticeGrid`](@ref).
+Defaults to `1`.
 """
-nfaces(::AbstractLatticeGrid) = 1
+nfaces(g) = 1
 
 """
     facesize(grid, f) -> (ni, nj)
@@ -46,18 +47,17 @@ Lattice vertex `(a, b)` of face `f`, `a in 1:ni+1`, `b in 1:nj+1`
 (`UnitSphericalPoint`s on the sphere). Cell `(i, j)` has the corners
 `(i, j), (i+1, j), (i+1, j+1), (i, j+1)`, counter-clockwise.
 """
-function facevertex end
-facevertex(g::AbstractLatticeGrid, f, a, b) = _throw_facevertex(g)
+facevertex(g, f, a, b) = _throw_facevertex(g)
 
 """
     faceindex(grid, f, i, j) -> Int
 
 The index of cell `(i, j)` of face `f`; a bijection onto `1:ncells(grid)`.
-The [`AbstractLatticeGrid`](@ref) default concatenates faces in face order,
+The default concatenates faces in face order,
 with `i` fastest within each face. Multiple faces use a scan of preceding
 face sizes; provider-specific methods may supply faster maps.
 """
-@inline function faceindex(g::AbstractLatticeGrid, f, i, j)
+@inline function faceindex(g, f, i, j)
     nfaces(g) == 1 && return _colmajor_index(g, i, j)
     offset = 0
     for face in 1:f-1
@@ -71,11 +71,10 @@ end
 """
     facecell(grid, p) -> (f, i, j)
 
-The inverse of [`faceindex`](@ref). The [`AbstractLatticeGrid`](@ref)
-default scans face sizes for multiple faces; explicit provider methods take
-precedence.
+The inverse of [`faceindex`](@ref). The default scans face sizes for multiple
+faces; explicit provider methods take precedence.
 """
-@inline function facecell(g::AbstractLatticeGrid, k)
+@inline function facecell(g, k)
     nfaces(g) == 1 && return _colmajor_cell(g, k)
     remaining = k
     for f in 1:nfaces(g)
@@ -187,9 +186,19 @@ around the vertex through [`facecross`](@ref) (at most 4 cells on a regular
 vertex, 3 at a cube corner, stopping at a boundary for an open fan), a
 `SmallVector{4,Int}`. A provider overrides it only where the walk cannot reach
 every cell, such as a lon/lat pole where every cell of the polar row meets,
-in which case the result may be a `Vector`.
+in which case the result may be a `Vector`. The default is
+[`structured_facefan`](@ref), which a provider's own method calls for the
+vertices it does not treat itself.
 """
-facefan(grid, f, a, b) = _fanwalk(grid, f, a, b)
+facefan(grid, f, a, b) = structured_facefan(grid, f, a, b)
+
+"""
+    structured_facefan(grid, f, a, b)
+
+The cells around lattice vertex `(a, b)` of face `f`, by the walk through
+[`facecross`](@ref). The default [`facefan`](@ref).
+"""
+structured_facefan(g, f, a, b) = _fanwalk(g, f, a, b)
 
 # ---------------------------------------------------------------------------
 # Lattice corners and the collapsed ring.
@@ -241,9 +250,10 @@ end
 end
 Base.size(r::Corners) = (r.n,)
 Base.IndexStyle(::Type{<:Corners}) = IndexLinear()
+# `sides[t]` is in `1:4` for every `t` in `1:n`, so one check covers both reads.
 Base.@propagate_inbounds function Base.getindex(r::Corners, t::Int)
     @boundscheck 1 <= t <= r.n || throw(BoundsError(r, t))
-    return r.pts[r.sides[t]]
+    return @inbounds r.pts[r.sides[t]]
 end
 # the ring corner equal to p, or 0
 function _corner_of(r::Corners, p)
@@ -256,14 +266,35 @@ end
 @inline _corners(g, f, i, j) = Corners(_lattice_corners(g, f, i, j))
 @inline _corners(g, k::Integer) = ((f, i, j) = _facecell(g, k); _corners(g, f, i, j))
 
-GridInterface.cell_boundary(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
-GridInterface.cell_corners(g::AbstractStructuredGrid, k::Integer) = _corners(g, k)
+"""
+    structured_cell_boundary(grid, k)
+
+The ring of cell `k` of a structured grid: its four lattice vertices,
+counter-clockwise. What [`@structured_quadrilateral`](@ref) makes of
+`cell_boundary`.
+"""
+@inline structured_cell_boundary(g, k::Integer) = _corners(g, k)
+
+"""
+    structured_cell_corners(grid, k)
+
+The corners of cell `k` of a structured grid: its lattice vertices, with a
+repeated vertex listed once. What [`@structured_quadrilateral`](@ref) makes of
+`cell_corners`.
+"""
+@inline structured_cell_corners(g, k::Integer) = _corners(g, k)
 
 # ---------------------------------------------------------------------------
 # Identity, shape, extents.
 # ---------------------------------------------------------------------------
 
-function GridInterface.ncells(g::AbstractLatticeGrid)
+"""
+    lattice_ncells(grid) -> Int
+
+The number of cells of a lattice grid: the sum of its face sizes. What
+[`@lattice`](@ref) and [`@structured_quadrilateral`](@ref) make of `ncells`.
+"""
+function lattice_ncells(g)
     n = 0
     for f in 1:nfaces(g)
         ni, nj = facesize(g, f)
@@ -271,9 +302,13 @@ function GridInterface.ncells(g::AbstractLatticeGrid)
     end
     return n
 end
-GridInterface.cellshape(::AbstractStructuredGrid) = ConvexCells()
-GridInterface.cell_extent(g::AbstractStructuredGrid, k::Integer) =
-    ((f, i, j) = _facecell(g, k); blockextent(g, f, i:i, j:j))
+"""
+    structured_cell_extent(grid, k)
+
+The extent of cell `k` of a structured grid: [`blockextent`](@ref) of its
+one-cell block. What [`@structured_quadrilateral`](@ref) makes of `cell_extent`.
+"""
+structured_cell_extent(g, k::Integer) = ((f, i, j) = _facecell(g, k); blockextent(g, f, i:i, j:j))
 
 # Lazy walk of the border vertices of the point block [a0..a1] × [b0..b1] of
 # face f: west column, east column, then the interiors of the south and north
@@ -334,15 +369,33 @@ the block. The one override point for a provider whose block extents have a
 closed form (a geographic raster's analytic cap): the quadtree's
 `node_extent`, its leaf entries (`ir` and `jr` of length one),
 [`cell_extent`](@ref GridInterface.Geometry.cell_extent) and a tile's `grid_extent`
-all read it. Shared-vertex grids derive a block's extent from its perimeter vertices
-and a single cell's from its four corners. A provider with a closed form on one
-manifold only dispatches on its own manifold type parameter.
+all read it. The default is [`structured_blockextent`](@ref) for a structured
+quadrilateral grid ([`is_structured_quadrilateral_grid`](@ref)) and
+[`lattice_blockextent`](@ref) for any other grid. A provider with a closed form
+on one manifold only dispatches on its own manifold type parameter.
 """
-blockextent(g::AbstractStructuredGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
+blockextent(g, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
+    is_structured_quadrilateral_grid(g) ? structured_blockextent(g, f, ir, jr) : lattice_blockextent(g, f, ir, jr)
+
+"""
+    structured_blockextent(grid, f, ir, jr)
+
+The extent of a block of a structured grid, from its perimeter vertices. A
+single cell's comes from its four corners. The default [`blockextent`](@ref) of
+a structured grid.
+"""
+structured_blockextent(g, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     (length(ir) == 1 && length(jr) == 1) ? _cellextent(best_manifold(g), g, f, first(ir), first(jr)) :
     _blockextent(best_manifold(g), g, f, ir, jr)
 
-function blockextent(g::AbstractLatticeGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int})
+"""
+    lattice_blockextent(grid, f, ir, jr)
+
+The extent of a block of a lattice grid on the plane: the union of the extents
+of its cells. The default [`blockextent`](@ref) of a lattice grid that is not
+structured.
+"""
+function lattice_blockextent(g, f, ir::UnitRange{Int}, jr::UnitRange{Int})
     isempty(ir) || isempty(jr) || return _storage_blockextent(best_manifold(g), g, f, ir, jr)
     throw(ArgumentError("a block must contain at least one cell"))
 end
@@ -416,7 +469,7 @@ end
 
 Bounding cap of four cell corners given in (BL, TL, BR, TR) order plus an
 iterable of further perimeter points; `UnitSphericalPoint`s or `(lon, lat)`
-tuples. ConservativeRegridding's public helper, kept for its extensions.
+tuples.
 """
 function circle_from_four_corners(corner_points, other_points)
     raw = UnitSphereFromGeographic().(corner_points)
@@ -428,13 +481,17 @@ end
 # The tree family: the per-face quadtree (quadtree.jl) and tiles (tiles.jl).
 # ---------------------------------------------------------------------------
 
-GridInterface.leaf_capacity(::AbstractLatticeGrid, ::ForSweeps) = 16     # 4x4 leaves
-GridInterface.leaf_capacity(::AbstractLatticeGrid, ::ForQueries) = 4     # 2x2: CR's default
-
 # a cell count per leaf -> the quadtree's per-side leaf size
 _leafsize(n::Integer) = (s = max(1, isqrt(Int(n))); (s, s))
 
-GridInterface.treeify(g::AbstractLatticeGrid, n::Integer) = nfaces(g) == 1 ?
+"""
+    lattice_treeify(grid, n)
+
+The tree of a lattice grid with about `n` cells per leaf: a quadtree over one
+face, or a root over the quadtrees of several. What [`@lattice`](@ref) and
+[`@structured_quadrilateral`](@ref) make of `treeify`.
+"""
+lattice_treeify(g, n::Integer) = nfaces(g) == 1 ?
     TopDownQuadtreeCursor(g, 1; leafsize=_leafsize(n)) : FaceRootTree(g, _leafsize(n))
 
 # ---------------------------------------------------------------------------
@@ -531,11 +588,6 @@ end
 # and the neighbour across side t+1.
 # ---------------------------------------------------------------------------
 
-GridInterface.has_analytic_neighbors(::AbstractStructuredGrid) = true
-GridInterface.winding(::AbstractStructuredGrid, ::Connectivity) = CounterClockwise()
-GridInterface.maxneighbors(::AbstractStructuredGrid, ::Edge) = 4
-GridInterface.maxneighbors(::AbstractStructuredGrid, ::Vertex) = 8
-
 # x appended unless already present; SmallVector stays on the stack. A Vector
 # (a pole fan of thousands) is deduplicated once at the end instead, keeping
 # first occurrences as the scan would.
@@ -549,9 +601,15 @@ end
 @inline _finish(s::SmallVector) = s
 @inline _finish(v::Vector{Int}) = unique!(v)
 
-GridInterface.neighbors(g::AbstractStructuredGrid, k::Integer; connectivity::Connectivity=Vertex()) =
+"""
+    structured_neighbors(grid, k, connectivity = Vertex())
+
+The neighbours of cell `k` of a structured grid, counter-clockwise, across the
+seams [`facecross`](@ref) declares and around the fans [`facefan`](@ref) gives.
+What [`@structured_quadrilateral`](@ref) makes of `neighbors`.
+"""
+structured_neighbors(g, k::Integer, connectivity::Connectivity=Vertex()) =
     _structured_neighbors(g, Int(k), connectivity)
-# the derivation on its own, for a provider that post-processes it
 function _structured_neighbors(g, k::Int, connectivity::Connectivity)
     f, i, j = _facecell(g, k)
     across = (_across(g, f, i, j, 1), _across(g, f, i, j, 2), _across(g, f, i, j, 3), _across(g, f, i, j, 4))
@@ -599,9 +657,14 @@ end
 # lowest cell of its fan.
 # ---------------------------------------------------------------------------
 
-GridInterface.has_analytic_vertices(::AbstractStructuredGrid) = true
+"""
+    structured_vertex_key(grid, k, c)
 
-function GridInterface.vertex_key(g::AbstractStructuredGrid, k::Integer, c::Integer)
+The key of corner `c` of cell `k` of a structured grid: the lowest cell of the
+vertex's fan and that cell's corner. What
+[`@structured_quadrilateral`](@ref) makes of `vertex_key`.
+"""
+function structured_vertex_key(g, k::Integer, c::Integer)
     k = Int(k); c = Int(c)
     f, i, j = _facecell(g, k)
     r = _corners(g, f, i, j)
@@ -614,7 +677,13 @@ function GridInterface.vertex_key(g::AbstractStructuredGrid, k::Integer, c::Inte
     return VertexKey(owner, t)
 end
 
-function GridInterface.vertex_cells(g::AbstractStructuredGrid, key::VertexKey)
+"""
+    structured_vertex_cells(grid, key)
+
+The cells around the vertex `key` of a structured grid, counter-clockwise. What
+[`@structured_quadrilateral`](@ref) makes of `vertex_cells`.
+"""
+function structured_vertex_cells(g, key::VertexKey)
     f, i, j = _facecell(g, key.cell)
     r = _corners(g, f, i, j)
     1 <= key.corner <= r.n || throw(BoundsError(r, key.corner))
@@ -628,14 +697,28 @@ end
 # otherwise, with the tree as the last resort.
 # ---------------------------------------------------------------------------
 
-function GridInterface.has_analytic_location(g::AbstractStructuredGrid)
+"""
+    structured_has_analytic_location(grid) -> Bool
+
+Whether every face of a structured grid has separable axes
+([`has_faceaxes`](@ref)). What [`@structured_quadrilateral`](@ref) makes of
+`has_analytic_location`.
+"""
+function structured_has_analytic_location(g)
     for f in 1:nfaces(g)
         has_faceaxes(g, f) || return false
     end
     return true
 end
 
-function GridInterface.cellat(g::AbstractStructuredGrid, p)
+"""
+    structured_cellat(grid, p)
+
+The cell of a structured grid containing `p`: the axis search on faces with
+separable axes, the lattice walk otherwise. What
+[`@structured_quadrilateral`](@ref) makes of `cellat`.
+"""
+function structured_cellat(g, p)
     m = best_manifold(g)
     p = check_point(m, p)
     allaxes = true

@@ -10,9 +10,10 @@ using GridInterface.Subsets: subset
 import GeometryOpsCore as GOC
 
 # a strip of `n` unit squares; nothing beyond the minimum contract
-struct Strip <: GridInterface.AbstractGrid
+struct Strip
     n::Int
 end
+GridInterface.isgrid(::Strip) = true
 GridInterface.ncells(g::Strip) = g.n
 GOC.best_manifold(::Strip) = GOC.Planar()
 GridInterface.cellshape(::Strip) = GridInterface.ConvexCells()
@@ -22,7 +23,8 @@ function GridInterface.cell_boundary(g::Strip, i::Integer)
 end
 
 # the minimum contract forwarded, for the grids below
-abstract type OverStrip <: GridInterface.AbstractGrid end
+abstract type OverStrip end
+GridInterface.isgrid(::OverStrip) = true
 GridInterface.ncells(g::OverStrip) = g.n
 GOC.best_manifold(::OverStrip) = GOC.Planar()
 GridInterface.cellshape(::OverStrip) = GridInterface.ConvexCells()

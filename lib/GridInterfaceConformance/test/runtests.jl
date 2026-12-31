@@ -228,7 +228,7 @@ end
     @test has_nonfallback_method(treeify, GridAndTree(TinyPlanar(2, 2)), 3)      # the wrapper's own override
     @test !has_nonfallback_method(cellat, FalseAnalytic(TinyPlanar(2, 2)), (0.5, 0.5))
     @test has_nonfallback_method(cellat, BrokenLocation(rg), (0.5, 0.5))
-    # a family supertype (AbstractStructuredGrid) is a provider method
+    # a method `@structured_quadrilateral` defined on the grid type is a provider method
     @test has_nonfallback_method(neighbors, rg, 1) && has_nonfallback_method(cellat, rg, (0.5, 0.5))
     @test !has_nonfallback_method(cellat, 1, (0.5, 0.5))                           # no subject
     @test :cell_area in fallback_verbs(TinyPlanar(2, 2)) && !(:cell_area in fallback_verbs(ids))

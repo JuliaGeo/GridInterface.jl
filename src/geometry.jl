@@ -35,8 +35,9 @@ struct GeneralCells <: Polygonal end
 """
     cellshape(grid) -> CellShape
 
-**Required** (one of the four required methods; see [`GridInterface`](@ref)).
-Declared per grid, not per cell. The default is `GeneralCells()`, which refuses
+The shape every cell of `grid` has: `ConvexCells()`, `SimpleCells()` or
+`GeneralCells()`. **Required** (one of the four required methods; see
+[`GridInterface`](@ref)). Declared per grid, not per cell. The default is `GeneralCells()`, which refuses
 `cell_boundary`, so a single-ring grid must declare `SimpleCells()` or
 `ConvexCells()`.
 """
@@ -65,7 +66,8 @@ struct CurvedEdges <: EdgeKind end
 """
     edgekind(grid) -> EdgeKind
 
-Default `GeodesicEdges()`.
+How boundary points relate to the true edges of the cells: `GeodesicEdges()`
+(the default) or `CurvedEdges()`.
 """
 edgekind(grid) = GeodesicEdges()
 
@@ -101,10 +103,26 @@ end
 
 A GeoInterface polygon over the closed view of an unclosed ring.
 """
-function ring_polygon(b::AbstractVector)
-    ring = GI.LinearRing(ClosedRing(b))
-    return GI.Polygon(OneVector(ring))
+@inline function ring_polygon(b::AbstractVector)
+    ring = _linearring(ClosedRing(b))
+    return _polygon(OneVector(ring))
 end
+# GeoInterface's constructors read the first point's traits and test the ring's
+# length on every call. For a grid's two point types the traits follow from the
+# type, so the wrappers are built directly, after the same test of the length.
+const _GridPoint = Union{NTuple{2,Float64},UnitSphericalPoint{Float64}}
+_hasz(::Type{<:NTuple{2,Float64}}) = false
+_hasz(::Type{<:UnitSphericalPoint}) = true
+@inline function _linearring(r::ClosedRing{P}) where {P<:_GridPoint}
+    length(r) >= 3 || _throw_short_ring(length(r) - 1)
+    return GI.LinearRing{_hasz(P),false,typeof(r),Nothing,Nothing}(r, nothing, nothing)
+end
+@noinline _throw_short_ring(n) = throw(ArgumentError(
+    "a ring of $n distinct point$(n == 1 ? "" : "s") is no polygon: a cell needs at least two"))
+_linearring(r) = GI.LinearRing(r)
+@inline _polygon(v::OneVector{<:GI.LinearRing{Z,M,<:ClosedRing{<:_GridPoint},Nothing,Nothing}}) where {Z,M} =
+    GI.Polygon{Z,M,typeof(v),Nothing,Nothing}(v, nothing, nothing)
+_polygon(v) = GI.Polygon(v)
 ring_polygon(b) = ring_polygon(collect(b))
 
 # coordinates of a point as a tuple of Float64 (2 on the plane, 3 on the sphere)
@@ -113,13 +131,13 @@ ring_polygon(b) = ring_polygon(collect(b))
 @inline _coords(p::NTuple{3,Real}) = (Float64(p[1]), Float64(p[2]), Float64(p[3]))
 @inline _coords(p) = GI.is3d(p) ? (Float64(GI.x(p)), Float64(GI.y(p)), Float64(GI.z(p))) :
     (Float64(GI.x(p)), Float64(GI.y(p)), 0.0)
-@inline function _near(a, b)
-    x = _coords(a); y = _coords(b)
-    for k in eachindex(x)
-        abs(x[k] - y[k]) <= 1e-12 * (1 + abs(x[k])) || return false
-    end
-    return true
-end
+# Whether two points coincide to 1e-12 relative, in every coordinate. Two points that differ
+# almost always differ in the first, so that one is tested alone and the rest without a branch.
+@inline _nearcoord(x, y) = abs(x - y) <= 1e-12 * (1 + abs(x))
+@inline _near(a, b) = _nearcoords(_coords(a), _coords(b))
+@inline _nearcoords(x::NTuple{2,Float64}, y::NTuple{2,Float64}) = _nearcoord(x[1], y[1]) && _nearcoord(x[2], y[2])
+@inline _nearcoords(x::NTuple{3,Float64}, y::NTuple{3,Float64}) =
+    _nearcoord(x[1], y[1]) && (_nearcoord(x[2], y[2]) & _nearcoord(x[3], y[3]))
 
 """
     CollapsedRing(ring)
@@ -185,9 +203,9 @@ end
 """
     cell_boundary(grid, i) -> AbstractVector of points
 
-**Required for single-ring grids** (the fourth required method, or
-[`cell_geometry`](@ref)). The exterior ring of cell `i`: counter-clockwise,
-**unclosed**, points on the manifold (`UnitSphericalPoint`s on the sphere).
+The exterior ring of cell `i`: counter-clockwise, **unclosed**, points on the
+manifold (`UnitSphericalPoint`s on the sphere). **Required for single-ring
+grids** (the fourth required method, or [`cell_geometry`](@ref)).
 Exists only for `SingleRing` grids (refused otherwise). Return a static ring
 (`SVector`, a tuple-backed vector) to make sweeps allocation free, or define
 [`cell_boundary!`](@ref).
@@ -225,13 +243,13 @@ cell_corners(grid, i::Integer) = CollapsedRing(cell_boundary(grid, i))
 """
     cell_geometry(grid, i)
 
-**Required for general grids** (instead of [`cell_boundary`](@ref)). Cell `i`
-as a GeoInterface polygonal geometry (polygon, possibly with holes, or
-multipolygon) whose vertices lie on the manifold. Generic method for
+Cell `i` as a GeoInterface polygonal geometry (polygon, possibly with holes, or
+multipolygon) whose vertices lie on the manifold. **Required for general grids**
+(instead of [`cell_boundary`](@ref)). Generic method for
 `SingleRing` grids: the closed ring of [`cell_boundary`](@ref), no copy.
 """
-cell_geometry(grid, i::Integer) = _cell_geometry(cellshape(grid), grid, i)
-_cell_geometry(::SingleRing, grid, i) = ring_polygon(cell_boundary(grid, i))
+@inline cell_geometry(grid, i::Integer) = _cell_geometry(cellshape(grid), grid, i)
+@inline _cell_geometry(::SingleRing, grid, i) = ring_polygon(cell_boundary(grid, i))
 _cell_geometry(::CellShape, grid, i) = _missing_geometry(grid)
 
 """
@@ -239,8 +257,11 @@ _cell_geometry(::CellShape, grid, i) = _missing_geometry(grid)
 
 Hint: whether [`cell_geometry`](@ref)/[`cell_boundary`](@ref) computes (a
 densified chart boundary, a projection) rather than reads. A consumer that
-visits a cell's polygon many times (per chunk pair) memoises it when this is
-`true`. Default `false`. (Extents have no grid-level counterpart: a tree
+visits a cell's polygon many times (per chunk pair) stores the polygons when
+this is `true`: it wraps a structured grid in
+[`GridAndFaceMatrices`](@ref GridInterface.Structured.GridAndFaceMatrices), which
+stores its vertices, and any other grid in [`GridAndGeometry`](@ref). Default
+`false`. (Extents have no grid-level counterpart: a tree
 declares the cost of its node extents with `STI.node_extent_is_expensive`.)
 """
 has_expensive_cell_geometry(grid) = false
@@ -255,27 +276,25 @@ cell_centroid(grid, i::Integer) = fallback_centroid(best_manifold(grid), grid, i
 """
     cell_area(grid, i)
 
-Area of cell `i` in units of the manifold's `radius²` (steradians on the unit
-sphere). Fallback (extension): `GeometryOps.area` of the geometry.
+Area of cell `i`, in the square of the manifold's radius unit. Fallback (extension): `GeometryOps.area` of the geometry.
 """
 cell_area(grid, i::Integer) = fallback_area(best_manifold(grid), grid, i)
 
 """
     cell_extent(grid, i)
 
-The per-cell extent the tree family prunes with: an `Extents.Extent` box on the
-plane, a `SphericalCap` on the sphere (enforced). It must contain the cell's
-geometry. Fallback (extension): from the geometry.
+An extent that contains cell `i`: an `Extents.Extent` box on the plane, a
+`SphericalCap` on the sphere (enforced). Trees prune with it. Fallback (extension): from the geometry.
 """
 cell_extent(grid, i::Integer) = fallback_extent(best_manifold(grid), grid, i)
 
 """
     cellsize(grid) -> Float64
 
-A typical cell size, for level of detail and tolerances: the square root of the
-mean cell area over up to 64 evenly spaced cells, in the manifold's length
-unit (radians × radius on the sphere). Providers with an analytic answer
-override it.
+A representative cell size, in the manifold's length unit (radians × radius on
+the sphere), for level of detail and tolerances. A method may return a mean or
+a median: both are acceptable answers. The fallback returns the square root of
+the mean cell area over up to 64 evenly spaced cells.
 """
 function cellsize(grid)
     n = ncells(grid)
@@ -326,7 +345,8 @@ struct Overlapping <: Tessellation end
 """
     tessellation(grid) -> Tessellation
 
-`Tessellating()` (default) or `Overlapping()`. On an overlapping grid
+Whether the cells of `grid` may overlap: `Tessellating()` (they do not, the
+default) or `Overlapping()`. On an overlapping grid
 [`cellat`](@ref GridInterface.Location.cellat) returns the lowest containing index unless the grid answers
 analytically; [`cellsat`](@ref GridInterface.Location.cellsat) returns every containing index.
 """

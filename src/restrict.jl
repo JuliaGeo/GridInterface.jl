@@ -244,5 +244,5 @@ _members_within(sp::UnitRange{Int}, cells) =
 _ascending(cells::AbstractUnitRange{<:Integer}) = Int(first(cells)):Int(last(cells))
 function _ascending(cells::AbstractVector{<:Integer})
     v = _intvec(cells)
-    return _strictly_ascending(v) ? v : sort!(unique(v))
+    return is_strictly_ascending(v) ? v : sort!(unique(v))
 end

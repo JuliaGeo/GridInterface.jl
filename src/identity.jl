@@ -133,7 +133,8 @@ struct ParentGrid <: GridRelation end
 """
     gridrelation(grid) -> GridRelation
 
-`NoParent()` (default) or `ParentGrid()`, or a provider's own relation.
+Whether `grid` is a subset of another grid: `NoParent()` (the default),
+`ParentGrid()`, or a provider's own relation.
 """
 gridrelation(grid) = NoParent()
 

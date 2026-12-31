@@ -6,24 +6,27 @@ import GeometryOpsCore as GOC
 import GeoInterface as GI
 import Extents
 
-struct SharedDefaults{P} <: Structured.AbstractStructuredGrid
+struct SharedDefaults{P}
     points::P
 end
+Structured.@structured_quadrilateral SharedDefaults
 GOC.best_manifold(::SharedDefaults) = GOC.Planar()
 Structured.facesize(g::SharedDefaults, f) = (size(g.points, 1)-1, size(g.points, 2)-1)
 Structured.facevertex(g::SharedDefaults, f, a, b) = g.points[a,b]
 
-struct MultiDefaults <: Structured.AbstractStructuredGrid
+struct MultiDefaults
     sizes::Vector{Tuple{Int,Int}}
 end
+Structured.@structured_quadrilateral MultiDefaults
 GOC.best_manifold(::MultiDefaults) = GOC.Planar()
 Structured.nfaces(g::MultiDefaults) = length(g.sizes)
 Structured.facesize(g::MultiDefaults, f) = g.sizes[f]
 Structured.facevertex(g::MultiDefaults, f, a, b) = (Float64(200*f+a), Float64(b))
 
-struct ReversedDefaults{G} <: Structured.AbstractStructuredGrid
+struct ReversedDefaults{G}
     grid::G
 end
+Structured.@structured_quadrilateral ReversedDefaults
 GOC.best_manifold(g::ReversedDefaults) = GOC.best_manifold(g.grid)
 Structured.facesize(g::ReversedDefaults, f) = Structured.facesize(g.grid, f)
 Structured.facevertex(g::ReversedDefaults, f, a, b) = Structured.facevertex(g.grid, f, a, b)
@@ -31,10 +34,11 @@ Structured.faceindex(g::ReversedDefaults, f, i, j) = GridInterface.ncells(g)+1-S
 Structured.facecell(g::ReversedDefaults, k) = Structured.facecell(g.grid, GridInterface.ncells(g)+1-k)
 Structured.facecolumnmajor(::ReversedDefaults, f) = false
 
-struct StoredDefaults{M,P} <: Structured.AbstractLatticeGrid
+struct StoredDefaults{M,P}
     manifold::M
     polygons::P
 end
+Structured.@lattice StoredDefaults
 GOC.best_manifold(g::StoredDefaults) = g.manifold
 Structured.facesize(g::StoredDefaults, f) = size(g.polygons)
 GridInterface.cell_geometry(g::StoredDefaults, k::Integer) = g.polygons[k]
@@ -73,9 +77,9 @@ Structured.facevertex(g::ForeignRaster, f, a, b) = g.points[a,b]
     @test Structured.faceindex(reversed,1,1,1) == 12
     @test Structured.facecell(reversed,1) == (1,4,3)
     foreign = ForeignRaster(shared.points)
-    @test !Structured.isstructured(foreign)
-    @test_throws MethodError Structured.nfaces(foreign)
-    @test_throws MethodError Structured.faceindex(foreign,1,1,1)
+    # the face hooks alone make no grid: without the macro no verb has a method
+    @test !Structured.is_structured_quadrilateral_grid(foreign) && !Structured.islattice(foreign) && !GridInterface.isgrid(foreign)
+    @test_throws MethodError GridInterface.ncells(foreign)
 
     outer = [(0.,0.),(4.,0.),(4.,4.),(0.,4.),(0.,0.)]
     hole = [(1.,1.),(1.,3.),(3.,3.),(3.,1.),(1.,1.)]

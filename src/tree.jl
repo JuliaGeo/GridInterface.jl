@@ -22,7 +22,7 @@ suits it through [`leaf_capacity`](@ref)`(grid, hint)`:
 abstract type LeafHint end
 "The default intent: a middle ground between sweeps and queries."
 struct Balanced <: LeafHint end
-"Dual-tree sweeps: bucketed leaves (one-cell leaves made CR's sweep visit 27x more node pairs)."
+"Dual-tree sweeps: leaves of several cells, so that a sweep visits fewer node pairs."
 struct ForSweeps <: LeafHint end
 "Point location and queries: the finest tree the provider has in O(1)."
 struct ForQueries <: LeafHint end
@@ -41,10 +41,13 @@ for the intents it tunes; a provider with trees of different kinds may catch
 an intent directly with `treeify(g, ::ForQueries)`. A
 [`GridAndTree`](@ref) ignores both and returns its stored tree.
 
-Generic integer form: an STR R-tree over
-[`cell_extent`](@ref GridInterface.Geometry.cell_extent) with node capacity `n`
-(extension), O(n log n) to build: wrap it once in [`GridAndTree`](@ref) to
-reuse it.
+Generic integer form: an STR R-tree with node capacity `n` (extension),
+O(n log n) to build: wrap it once in [`GridAndTree`](@ref) to reuse it. Its
+leaves are the cells' [`cell_extent`](@ref GridInterface.Geometry.cell_extent)
+boxes on the plane. On the sphere a leaf is the box of the cell's polygon,
+which is tighter than the box of a cap. A grid with
+[`CurvedEdges`](@ref GridInterface.Geometry.CurvedEdges) keeps the box of its
+`cell_extent` there, since its cells are more than their polygons.
 
 A provider's method must take `n::Integer`. One typed `n::Int` misses the
 other integer types GridInterface passes ([`SubtreeCapacity`](@ref) from
@@ -107,15 +110,21 @@ own_tree(grid, n::Integer) = treeify(grid, SubtreeCapacity(Int(n)))
 
 """
     leaf_capacity(grid, hint::LeafHint) -> Int
+    leaf_capacity(grid, n::Integer) -> Int
 
 How many cells a leaf of `treeify(grid, hint)` holds: the R-tree's node
 capacity, a structured grid's quadtree leaf, a provider's own bucket. Core
 defaults: `Balanced` 4, `ForSweeps` 8, `ForQueries` 1; a provider overrides
 them per intent. Never read inside a node: only `treeify` consumes it.
+
+An integer is the leaf size itself and comes back as an `Int`. So
+`leaf_capacity(grid, x)` resolves a `leaf_capacity` keyword, whether `x` is an
+intent or a number.
 """
 leaf_capacity(grid, ::Balanced) = 4
 leaf_capacity(grid, ::ForSweeps) = 8
 leaf_capacity(grid, ::ForQueries) = 1
+leaf_capacity(grid, n::Integer) = Int(n)
 
 """
     subtree(grid, cells; leaf_capacity = Balanced())
@@ -141,15 +150,11 @@ The keyword is [`treeify`](@ref)'s: a [`LeafHint`](@ref), turned into a leaf
 size by [`leaf_capacity`](@ref)`(grid, hint)`, or the leaf size itself.
 """
 function subtree(grid, cells::AbstractVector{<:Integer}; leaf_capacity=Balanced())
-    n = _capacity(grid, leaf_capacity)
+    n = Trees.leaf_capacity(grid, leaf_capacity)
     t = own_tree(grid, n)
     t === nothing && return fallback_subtree(best_manifold(grid), grid, cells, n)
     return MaskedCursor{false}(t, _ascending(cells))
 end
-
-# `treeify`'s reading of the keyword, for the `subtree` methods
-_capacity(grid, hint::LeafHint) = leaf_capacity(grid, hint)
-_capacity(grid, n::Integer) = Int(n)
 
 """
     split_weight(node) -> Real
@@ -220,6 +225,18 @@ treeify(g::GridAndTree, ::Integer) = g.tree
 split_weight(g::GridAndTree) = split_weight(g.tree)
 subtree_indices(g::GridAndTree) = subtree_indices(g.tree)
 grid_extent(g::GridAndTree) = STI.node_extent(g.tree)
+
+# --- The tree of a grid paired with its polygons ------------------------------
+# A grid that leaves its tree to GridInterface gets the R-tree over the pair.
+# The leaf boxes then come from the stored polygons, and the grid's own
+# `cell_geometry` is not called again. A grid with a tree of its own keeps it.
+_has_fallback_tree(grid) = all(T -> _isfallback(treeify, grid, T), (Int, Balanced, ForSweeps, ForQueries))
+treeify(g::GridAndGeometry, hint::LeafHint) =
+    g.fallback_tree ? treeify(g, leaf_capacity(g, hint)) : treeify(parent(g), hint)
+treeify(g::GridAndGeometry, n::Integer) = g.fallback_tree ? _whole_rtree(g, n) : treeify(parent(g), n)
+subtree(g::GridAndGeometry, cells::AbstractVector{<:Integer}; leaf_capacity=Balanced()) = g.fallback_tree ?
+    invoke(subtree, Tuple{Any,AbstractVector{<:Integer}}, g, cells; leaf_capacity) : subtree(parent(g), cells; leaf_capacity)
+grid_extent(g::GridAndGeometry) = g.fallback_tree ? STI.node_extent(treeify(g)) : grid_extent(parent(g))
 
 # --- Wrapper forwards (forwarding.jl) ---------------------------------------
 forward_wrapped!(@__MODULE__, :trees,

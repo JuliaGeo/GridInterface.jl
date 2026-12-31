@@ -133,14 +133,24 @@ Base.issorted(::Complement) = true
 # verbs share.
 # ---------------------------------------------------------------------------
 
-_strictly_ascending(::AbstractUnitRange) = true
-function _strictly_ascending(v::AbstractVector)
+"""
+    is_strictly_ascending(v::AbstractVector) -> Bool
+
+Whether every element of `v` is greater than the one before it. A custom index
+vector that is ascending by construction adds a method that returns `true`, and
+so skips the scan. That method promises `v[k] > v[k-1]` for every `k`, for as
+long as the vector lives: [`Subset`](@ref GridInterface.Subsets.Subset) and
+[`subtree`](@ref GridInterface.Trees.subtree) take the answer on trust and
+search `v` as a sorted vector with no repeats.
+"""
+is_strictly_ascending(::AbstractUnitRange) = true
+function is_strictly_ascending(v::AbstractVector)
     @inbounds for k in 2:length(v)
         v[k] > v[k-1] || return false
     end
     return true
 end
-function _strictly_ascending(v::RangeCat)
+function is_strictly_ascending(v::RangeCat)
     rs = v.ranges
     for k in 2:length(rs)
         first(rs[k]) > last(rs[k-1]) || return false

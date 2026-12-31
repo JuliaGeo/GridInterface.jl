@@ -10,10 +10,11 @@ const Ext = Base.get_extension(GridInterface, :GridInterfaceGeometryOpsExt)
 @assert Ext !== nothing
 
 # Same three-method GeneralCells contract as test/grids.jl's PolygonBag.
-struct ExtentBag{M,P} <: GridInterface.AbstractGrid
+struct ExtentBag{M,P}
     manifold::M
     geoms::P
 end
+GridInterface.isgrid(::ExtentBag) = true
 GridInterface.ncells(g::ExtentBag) = length(g.geoms)
 GOC.best_manifold(g::ExtentBag) = g.manifold
 GridInterface.cell_geometry(g::ExtentBag, k::Integer) = g.geoms[k]
@@ -116,10 +117,11 @@ GI.getgeom(::GI.PolygonTrait, g::ReusingPolygon, i) = GI.getgeom(g.polygon, i)
 GI.getpoint(::GI.PolygonTrait, g::ReusingPolygon) = ReusedPoints(g.points, zeros(2))
 
 # Same checked SingleRing boundary contract as TinyPlanar and TupleLonLat.
-struct RingGrid{M,P} <: GridInterface.AbstractGrid
+struct RingGrid{M,P}
     manifold::M
     points::P
 end
+GridInterface.isgrid(::RingGrid) = true
 GridInterface.ncells(::RingGrid) = 1
 GOC.best_manifold(g::RingGrid) = g.manifold
 GridInterface.cellshape(::RingGrid) = GridInterface.SimpleCells()

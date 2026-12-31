@@ -4,29 +4,51 @@
 # ===========================================================================
 
 """
-    abstract type AbstractGrid
-
-Optional convenience supertype for grids. The contract is duck-typed, so a type
-that already has a supertype elsewhere joins by defining the verbs and
-`GridInterface.isgrid(::MyGrid) = true`.
-"""
-abstract type AbstractGrid end
-Base.broadcastable(g::AbstractGrid) = Ref(g)
-
-"""
     isgrid(x) -> Bool
 
-Whether `x` claims the GridInterface contract. An instance trait (never
-`Type{<:X}`): `true` for an [`AbstractGrid`](@ref) or a wrapper, `false` by
-default; a foreign grid type adds `isgrid(::MyGrid) = true`.
+Whether `x` is a GridInterface grid. An instance trait, never
+`Type{<:X}`, and `false` by default. A grid type declares itself:
+
+    GridInterface.isgrid(::MyGrid) = true
+
+That declaration is the only membership there is. GridInterface has no grid
+supertype, so a type keeps whatever supertype it has elsewhere. The macros
+[`Structured.@lattice`](@ref GridInterface.Structured.@lattice) and
+[`Structured.@structured_quadrilateral`](@ref GridInterface.Structured.@structured_quadrilateral)
+write it for a lattice grid.
+
+A grid is an ordinary value, so broadcasting iterates it. A grid type that wants
+`cell_area.(grid, 1:n)` also defines `Base.broadcastable(g::MyGrid) = Ref(g)`;
+otherwise write `Ref(grid)`.
 """
 isgrid(x) = false
-isgrid(::AbstractGrid) = true
+
+"""
+    gridify(x) -> grid
+
+The GridInterface grid for `x`. A grid is returned as it is. Anything else
+throws an `ArgumentError`.
+
+This is the hook a package extends for its own objects, as
+[`treeify`](@ref Trees.treeify) is for trees. A field returns the grid it lives
+on. A native grid type that needs a provider struct returns that struct:
+
+    GridInterface.gridify(field::MyField) = field.grid
+    GridInterface.gridify(native::TheirGrid) = MyProvider(native)
+
+The result answers [`isgrid`](@ref) with `true`. A consumer calls `gridify`
+once on each input and works on the result.
+"""
+gridify(x) = isgrid(x) ? x : _throw_not_grid(x)
+@noinline _throw_not_grid(x) = throw(ArgumentError(
+    "`gridify` has no method for $(typeof(x)), which is not a GridInterface grid. " *
+    "Define `GridInterface.gridify(::$(nameof(typeof(x))))` to return its grid, or " *
+    "`GridInterface.isgrid(::$(nameof(typeof(x)))) = true` if the type implements the interface itself."))
 
 """
     ncells(grid) -> Int
 
-Length of the grid's dense order. **Required.** O(1), constant for the
+The number of cells in `grid`. **Required.** O(1), constant for the
 lifetime of the grid object.
 """
 function ncells end

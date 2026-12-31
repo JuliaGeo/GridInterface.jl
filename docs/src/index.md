@@ -8,14 +8,35 @@ GridInterface is a common interface for grids on the plane and on the sphere.
 A grid type implements it once; regridding, neighbours, spatial trees,
 subsets, chunking and plotting then work on that grid.
 
+## Use a grid
+
+Cells are numbered by an index `1:ncells(grid)`, and every function names a
+cell by it. Load GeometryOps as well: it supplies the default geometry.
+
+```julia
+using GridInterface, GridInterface.Geometry, GridInterface.Location, GridInterface.Neighbors
+import GeometryOps as GO
+
+# 10° cells on the unit sphere
+grid = Structured.RegularGrid(GO.Spherical(radius = 1.0), -180:10:180, -90:10:90)
+ncells(grid)                    # 648
+
+p = GO.UnitSphereFromGeographic()((5.0, 45.0))   # longitude, latitude
+i = cellat(grid, p)             # 487
+neighbors(grid, i)              # [451, 452, 488, 524, 523, 522, 486, 450]
+cell_area(grid, i)              # 0.0215, in units of the radius squared
+```
+
+The functions are grouped in submodules by family; the [API](api.md) page lists
+them.
+
 ## What you have to define
 
-Cells are numbered by an index `1:ncells(grid)`. With GeometryOps loaded, a
-grid defines:
+With GeometryOps loaded, a grid defines:
 
 | method | what it returns |
 |---|---|
-| `MyGrid <: AbstractGrid` (or `isgrid(::MyGrid) = true`) | membership |
+| [`isgrid`](@ref)`(::MyGrid) = true` | membership: `MyGrid` is a grid |
 | [`ncells`](@ref)`(grid)` | the number of cells |
 | [`best_manifold`](@ref)`(grid)` | the manifold the grid stores in a field: `Planar()`, `Spherical()`, ... |
 | [`cellshape`](@ref)`(grid)` | `ConvexCells()`, `SimpleCells()` or `GeneralCells()` |
@@ -32,13 +53,11 @@ Without GeometryOps, a grid also defines [`cell_extent`](@ref)`(grid, i)` and
 submodule (`GridInterface.Neighbors`, ...) that exports its own, and every name
 is also reachable as `GridInterface.name`.
 
-Everything else has a working default, and you override it only to make
-something faster or to declare something the defaults cannot work out. The
-page [Defining a grid](defining.md) explains each of these methods, works
-through an example, lists the optional families with what each default costs,
-and shows how to check a grid with the conformance suite. If your grid is a
-logically rectangular lattice, [Structured grids](structured.md) needs even
-less.
+Everything else has a default, which you override to make something faster or
+to declare something the defaults cannot work out. [Defining a grid](defining.md)
+works through an example. If your grid is a logically rectangular lattice,
+[Structured grids](structured.md) needs less: one macro line and the lattice's
+vertices.
 
 ## Where to go next
 

@@ -38,7 +38,8 @@ struct NonConforming <: Conformity end
 """
     conformity(grid) -> Conformity
 
-Default: conforming iff `SingleRing` and `Tessellating`. A grid whose cells
+Whether the cells of `grid` meet edge to edge. The default is `Conforming()`
+for a single-ring tessellating grid and `NonConforming()` otherwise. A grid whose cells
 meet at hanging vertices (cells of different resolutions side by side)
 declares `NonConforming()`.
 """
@@ -388,12 +389,14 @@ edge where the fan starts, the centroids in order, the midpoint of the boundary
 edge where it ends ([`dual_ring_cells`](@ref) gives the correspondence).
 Declared `SimpleCells`. The dual of a global conforming grid tiles the sphere.
 """
-struct DualGrid{G,T} <: AbstractGrid
+struct DualGrid{G,T}
     primal::G
     # the primal's VertexTable or VertexNumbering (the dual owns its
     # precomputation), or nothing when the primal numbers its vertices itself
     table::T
 end
+isgrid(::DualGrid) = true
+Base.broadcastable(d::DualGrid) = Ref(d)
 
 """
     dual(grid) -> DualGrid

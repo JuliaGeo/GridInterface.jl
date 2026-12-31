@@ -9,8 +9,10 @@ the grid paired with a tree that engines consume.
 """
 module Trees
 
-import ..GridInterface: AbstractWrappedGrid, STI, split_weight, subtree_indices, _intvec,
-    _strictly_ascending, best_manifold, fallback_subtree, fallback_treeify, forward_wrapped!
+import ..GridInterface: AbstractWrappedGrid, STI, split_weight, subtree_indices, _has_fallback_tree, _intvec, _isfallback,
+    is_strictly_ascending, best_manifold, fallback_subtree, fallback_treeify, forward_wrapped!
+
+import ..Geometry: GridAndGeometry
 
 include("../tree.jl")
 include("../restrict.jl")

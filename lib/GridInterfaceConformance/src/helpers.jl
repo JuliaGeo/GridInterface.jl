@@ -191,8 +191,8 @@ The subjects are the arguments that claim a contract ([`issubject`](@ref):
 `isgrid` by default). The matched method counts as specialized when its parameter at a
 subject's argument index is **strictly narrower** than the interface-wide subject
 type: GridInterface's generics take the grid as `Any`, so anything a provider
-wrote (its own type, a family supertype such as `AbstractStructuredGrid` or
-DGG's `AbstractGrid`) is narrower. Module ownership is irrelevant: a module may
+wrote (its own type, or a supertype of its own such as DGG's `AbstractGrid`)
+is narrower. Module ownership is irrelevant: a module may
 define both generic fallbacks and specialized methods.
 
 A transparent wrapper ([`GridInterface.AbstractWrappedGrid`](@ref)) forwards

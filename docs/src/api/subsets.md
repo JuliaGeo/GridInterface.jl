@@ -21,3 +21,10 @@ chunkat
 ChunkedGrid
 mockchunks
 ```
+
+A subset's indices are strictly ascending. An index vector type of your own
+that is ascending by construction says so, and the constructor skips its scan:
+
+```@docs
+is_strictly_ascending
+```

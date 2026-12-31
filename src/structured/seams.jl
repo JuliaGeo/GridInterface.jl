@@ -23,6 +23,7 @@ side through the table.
 """
 struct FaceSeams
     across::Matrix{Tuple{Int,Int}}        # 4 × nfaces: (f2, s2), or (0, 0)
+    FaceSeams(across::Matrix{Tuple{Int,Int}}) = new(across)
 end
 
 @inline _facecornervertex(g, f, ni, nj, c) =
@@ -41,7 +42,7 @@ end
     return true
 end
 
-function FaceSeams(g::AbstractStructuredGrid; tol::Real=1e-12)
+function FaceSeams(g; tol::Real=1e-12)
     nf = nfaces(g)
     near(a, b) = _near_tol(a, b, tol)
     sizes = [facesize(g, f) for f in 1:nf]

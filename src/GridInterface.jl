@@ -7,7 +7,7 @@ plotted by every consumer.
 **The minimum** (the "Defining a grid" docs page has the full list), and all
 that `using GridInterface` exports besides the submodule names:
 
-- `<: AbstractGrid`, or `isgrid(::T) = true`;
+- [`isgrid`](@ref)`(::T) = true`;
 - [`ncells`](@ref) and [`best_manifold`](@ref);
 - the cell geometry: a truthful [`cellshape`](@ref Geometry.cellshape)
   (`ConvexCells()` or `SimpleCells()`) with
@@ -42,11 +42,11 @@ and extents `SphericalCap`s (from `UnitSphericalGeometryCore`, available as
 `GridInterface.UnitSphericalPoint` and `GridInterface.SphericalCap`); the core
 refuses other types up front.
 
-The contract is duck-typed: [`AbstractGrid`](@ref) is an optional convenience
-supertype; types that already have a supertype elsewhere (DGG grids, CR
-curvilinear grids) join by defining methods and `isgrid(::T) = true`.
-GridInterface's own transparent wrappers share [`AbstractWrappedGrid`](@ref)
-and forward every verb to their parent.
+The contract is duck-typed. There is no grid supertype: a type joins by
+defining methods and `isgrid(::T) = true`, and keeps whatever supertype it has
+elsewhere. [`gridify`](@ref) returns the grid for an object that carries one,
+such as a field. GridInterface's own transparent wrappers share
+[`AbstractWrappedGrid`](@ref) and forward every verb to their parent.
 
 Cell indices (`1:ncells(grid)`) are the currency of every verb. Fallbacks that need
 real geometry live in `GridInterfaceGeometryOpsExt` and activate when
@@ -79,7 +79,7 @@ import DE9IM
 using SmallCollections: SmallVector, push
 
 # --- The base every family builds on -------------------------------------------
-include("grid.jl")         # AbstractGrid, isgrid, ncells, best_manifold
+include("grid.jl")         # isgrid, gridify, ncells, best_manifold
 include("fallbacks.jl")    # the hooks the GeometryOps extension fills in
 include("lazy.jl")         # lazy vectors, ascending index helpers
 include("forwarding.jl")   # AbstractWrappedGrid; each family registers its own forwards
@@ -108,7 +108,6 @@ using .Subsets
 # ConservativeRegridding and DiscreteGlobalGrids reach as `GridInterface.name`.
 import .Vertices: vertex_table, vertex_numbering
 import .Geometry: _near
-import .Trees: _capacity
 # `Indices.parentindices` is GridInterface's own function, not a method of
 # `Base.parentindices` (its generic method takes any grid, which would be piracy
 # on Base). Base exports the same name, so `using .Indices` alone leaves it
@@ -133,9 +132,10 @@ const WRAPPED_VERBS = Tuple((f, Ts) for (_, f, Ts) in _WRAPPED_REGISTRY)
 include("structured/Structured.jl")
 
 # --- The implementer's minimum, and the families -------------------------------
-export AbstractGrid, isgrid, ncells, best_manifold
+export isgrid, ncells, best_manifold
 export cellshape, SimpleCells, ConvexCells, GeneralCells, cell_boundary, cell_geometry, cell_extent
-export treeify
+export treeify, gridify
 export Indices, Geometry, Trees, Location, Neighbors, Vertices, Subsets, Structured
+public is_strictly_ascending
 
 end

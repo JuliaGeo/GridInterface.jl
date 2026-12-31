@@ -106,7 +106,7 @@ _default_winding(::SingleRing, grid) =
     _uses_neighbor_fallback(grid) && tessellation(grid) isa Tessellating ? CounterClockwise() : Unordered()
 _default_winding(::CellShape, grid) = Unordered()
 
-"Whether `neighbors` on this grid type resolves to the generic (geometric fallback) method."
+# Whether `neighbors` on this grid type resolves to the generic (geometric fallback) method.
 _uses_neighbor_fallback(grid) = _uses_nbr_fb(typeof(grid))
 function _uses_nbr_fb(G)
     m = which(neighbors, Tuple{G,Int})
@@ -133,7 +133,7 @@ of members only; distance measured in the parent); the selector forms are
 **unclipped** (every parent slot: [`LocalIndex`](@ref) with
 [`OUTSIDE`](@ref) for non-members, [`GlobalIndex`](@ref) as complete-grid
 indices, [`CellID{T}`](@ref CellID) as ids of type `T`). `T` is one of
-[`cellidtypes`](@ref); any other type throws an `ArgumentError` naming them.
+[`cellidtypes`](@ref GridInterface.Indices.cellidtypes); any other type throws an `ArgumentError` naming them.
 A selector is an instance: a bare type (`LocalIndex`, an id type) is refused
 with an `ArgumentError` naming the instance spelling.
 """

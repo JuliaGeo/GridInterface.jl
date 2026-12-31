@@ -11,8 +11,7 @@
     TopDownQuadtreeCursor(grid, face, irange, jrange; leafsize = (2, 2))
 
 The quadtree over the cell block `irange × jrange` (the whole face by
-default) of face `face`: CR's `TopDownQuadtreeCursor` on the face hooks. A
-node's extent is [`blockextent`](@ref) of its block (by default the bounding
+default) of face `face`. A node's extent is [`blockextent`](@ref) of its block (by default the bounding
 box or cap from the block's perimeter vertices); leaves hold at most `leafsize[1] × leafsize[2]` cells and emit
 `grid`'s cell indices. `split_weight` is the block's cell count,
 `subtree_indices` its cell indices in leaf order and [`block_indices`](@ref)
@@ -103,8 +102,7 @@ end
     LeafEntries
 
 A leaf's `(cell index, extent)` pairs, up to `C` of them, built once per visit
-with no heap storage (CR's dual DFS carries a leaf's entries while the other
-tree descends).
+with no heap storage.
 """
 struct LeafEntries{C,E} <: AbstractVector{Tuple{Int,E}}
     n::Int
