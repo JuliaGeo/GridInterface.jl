@@ -57,11 +57,25 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
 
     @testset "lon/lat boxes on the sphere" begin
         band = Extents.Extent(X=(-180.0, 180.0), Y=(-60.0, 60.0))
-        @test_broken query(globe, CentroidIn(band)) == 109:540
-        @test_broken issubset(109:540, query(globe, band))
-        @test_broken issubset(109:540, query_candidates(globe, band))
+        @test query(globe, CentroidIn(band)) == 109:540
+        @test issubset(109:540, query(globe, band))
+        @test issubset(109:540, query_candidates(globe, band))
         most = Extents.Extent(X=(-170.0, 170.0), Y=(-80.0, 80.0))
-        @test_broken cellat(globe, lonlat(5, 5)) in query(globe, most)
+        @test cellat(globe, lonlat(5, 5)) in query(globe, most)
+        # every kind of box against the longitudes and latitudes of the centroids
+        place = [GO.UnitSpherical.GeographicFromUnitSphere()(cell_centroid(globe, i)) for i in 1:ncells(globe)]
+        for (x0, x1) in ((-180, 180), (0, 360), (-170, 170), (-120, 120), (-91, 91), (-180, 0), (20, 50), (170, 190)),
+            (y0, y1) in ((-90, 90), (-60, 60), (-80, 80), (-90, 21), (-21, 90), (30, 60), (60, 90), (-90, -60))
+            b = Extents.Extent(X=(Float64(x0), Float64(x1)), Y=(Float64(y0), Float64(y1)))
+            inside = [i for (i, (lon, lat)) in enumerate(place) if y0 < lat < y1 && mod(lon - x0, 360) < x1 - x0]
+            @test query(globe, CentroidIn(b)) == inside
+            hit = query(globe, b)
+            @test issubset(inside, hit) && issubset(hit, query_candidates(globe, b))
+            @test issubset(query(globe, Within(b)), inside) && query(globe, Disjoint(b)) == setdiff(1:ncells(globe), hit)
+        end
+        whole = Extents.Extent(X=(-180.0, 180.0), Y=(-90.0, 90.0))
+        @test query(globe, Within(whole)) == query(globe, whole) == 1:ncells(globe) && isempty(query(globe, Contains(whole)))
+        @test refuses(() -> query(globe, Extents.Extent(X=(170.0, -170.0), Y=(0.0, 10.0))))
         # the order of the names in an extent carries no meaning
         xy = Extents.Extent(X=(0.0, 20.0), Y=(0.0, 20.0))
         yx = Extents.Extent(Y=(0.0, 20.0), X=(0.0, 20.0))

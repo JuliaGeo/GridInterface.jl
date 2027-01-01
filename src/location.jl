@@ -85,9 +85,11 @@ for such a provider; the generic `query` refuses them.
 
 **A lon/lat `Extents.Extent{(:X,:Y)}` on the sphere** is read as DGG reads it:
 the box boundary sampled every 2° or finer along its parallels and meridians,
-joined by great-circle arcs, as a polygon. Candidates come from the cap that
+joined by great-circle arcs. Candidates come from the cap that
 covers it ([`query_region`](@ref)); the predicate is then exact against that
-polygon. On the plane an `Extent` is the rectangle.
+region. The box may be a band around the globe: `X = (-180, 180)`. Bounds ascend,
+so a box across the antimeridian is `X = (170, 190)`, and descending bounds throw
+an `ArgumentError`. On the plane an `Extent` is the rectangle.
 """
 const QueryPredicate = Union{DE9IMPredicate,CentroidIn}
 

@@ -1,8 +1,37 @@
 # --- regions ---------------------------------------------------------------
 # A lon/lat box on the sphere: its boundary sampled every ≤ 2° along parallels
-# and meridians, joined by great-circle arcs (DGG's reading).
-function _box_ring(::Spherical, ext)
-    (x0, x1), (y0, y1) = ext.X, ext.Y
+# and meridians, joined by great-circle arcs (DGG's reading). The box may be wider than a
+# hemisphere, where the winding of its boundary no longer tells inside from outside, so
+# containment goes by longitude: between two meridians one sample step apart the box is what
+# lies north of one arc and south of another.
+struct _LonLatBox
+    west::Float64
+    width::Float64
+    south::Float64
+    north::Float64
+    columns::Int
+    rings::Vector{Ring3}      # the boundary: none for the whole sphere, two for a band around it
+end
+function _LonLatBox(ext)
+    (x0, x1), (y0, y1) = _lonlat_bounds(ext)
+    n = max(1, ceil(Int, (x1 - x0) / 2))
+    box(rings) = _LonLatBox(x0, x1 - x0, y0, y1, n, rings)
+    x1 - x0 < 360 && return box([_box_ring(x0, x1, y0, y1)])
+    parallel(y) = [_v(_ll(x0 + k * (x1 - x0) / n, y)) for k in 0:n-1]
+    rings = Ring3[]
+    y0 > -90 && push!(rings, parallel(y0))
+    y1 < 90 && push!(rings, reverse!(parallel(y1)))
+    return box(rings)
+end
+# The bounds of a lon/lat box: at most once around, and no farther than the poles.
+function _lonlat_bounds(ext)
+    (x0, x1), (y0, y1) = Float64.(ext.X), Float64.(ext.Y)
+    x0 <= x1 && y0 <= y1 || throw(ArgumentError(
+        "query: the bounds of a longitude/latitude extent must ascend, got X = $(ext.X), Y = $(ext.Y). " *
+        "A box across the antimeridian takes an eastern bound past 180, such as X = (170, 190)."))
+    return (x0, min(x1, x0 + 360)), (clamp(y0, -90.0, 90.0), clamp(y1, -90.0, 90.0))
+end
+function _box_ring(x0, x1, y0, y1)
     nx = max(1, ceil(Int, (x1 - x0) / 2)); ny = max(1, ceil(Int, (y1 - y0) / 2))
     pts = NTuple{3,Float64}[]
     for k in 0:nx-1; push!(pts, _v(_ll(x0 + k * (x1 - x0) / nx, y0))); end
@@ -16,10 +45,35 @@ function _box_ring(::Spherical, ext)
     length(out) > 1 && _norm(_sub(out[1], out[end])) <= 1e-14 && pop!(out)
     return out
 end
+# As a polygon set the box is its boundary rings. What is inside is asked of the box itself.
+Base.length(b::_LonLatBox) = length(b.rings)
+Base.iterate(b::_LonLatBox, k::Int=1) = k > length(b.rings) ? nothing : ((b.rings[k],), k + 1)
+function _in_polys(::Spherical, b::_LonLatBox, q; tol=1e-12)
+    across = _hypot2(q)                                # the distance from the axis
+    d = mod(rad2deg(atan(q[2], q[1])) - b.west, 360)
+    if d > b.width                                     # outside, unless it is on a side to the tolerance
+        east, west = d - b.width, 360 - d
+        across * deg2rad(min(east, west)) <= tol || return false
+        d = west < east ? 0.0 : b.width
+    end
+    step = b.width / b.columns
+    k = step > 0 ? clamp(floor(Int, d / step), 0, b.columns - 1) : 0
+    x0, x1 = b.west + k * step, b.west + (k + 1) * step
+    return (b.south <= -90 || _north_of(x0, x1, b.south, q, across) >= -tol) &&
+        (b.north >= 90 || _north_of(x0, x1, b.north, q, across) <= tol)
+end
+_hypot2(q) = sqrt(q[1]^2 + q[2]^2)
+# How far q lies north of the arc between two meridians at latitude y.
+function _north_of(x0, x1, y, q, across)
+    n = _cross(_v(_ll(x0, y)), _v(_ll(x1, y)))
+    len = _norm(n)
+    return len > 1e-14 ? _dot(n, q) / len : atan(q[3], across) - deg2rad(y)
+end
 _box_ring(::Planar, ext) = [(ext.X[1], ext.Y[1]), (ext.X[2], ext.Y[1]), (ext.X[2], ext.Y[2]), (ext.X[1], ext.Y[2])]
 _ll(x, y) = GO.UnitSphereFromGeographic()((Float64(x), Float64(y)))
 
 _regionpolys(m, ext::Extents.Extent) = [[_box_ring(m, ext)]]
+_regionpolys(::Spherical, ext::Extents.Extent) = _LonLatBox(ext)
 _regionpolys(m, g) = _polys(m, g)
 
 GridInterface.fallback_region_extent(::Planar, g) = points_box(_allpts(_polys(Planar(), g)))
@@ -29,9 +83,11 @@ GridInterface.fallback_region_extent(m::Spherical, g) = points_cap(_allpts(_poly
 GridInterface.query_region(m::Spherical, ext::Extents.Extent{(:Y, :X)}) =
     GridInterface.query_region(m, Extents.Extent(X=ext.X, Y=ext.Y))
 # A lon/lat box as a covering cap: centre at the mean of its densified boundary,
-# radius the largest boundary distance plus half the sample spacing.
+# radius the largest boundary distance plus half the sample spacing. That cap holds the box
+# only while it is no wider than a hemisphere. A wider box takes the cap about the nearer pole.
 function GridInterface.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})
-    (x0, x1), (y0, y1) = ext.X, ext.Y
+    (x0, x1), (y0, y1) = _lonlat_bounds(ext)
+    x1 - x0 < 180 || return _polar_cap(y0, y1)
     n = 32
     pts = UnitSphericalPoint{Float64}[]
     for t in range(0, 1; length=n + 1)
@@ -43,13 +99,19 @@ function GridInterface.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})
         s = _add(s, _v(p))
     end
     ns = _norm(s)
-    ns > 1e-9 || return _full_cap()
+    ns > 1e-9 || return _polar_cap(y0, y1)
     c = _usp(_scale(s, inv(ns)))
     r = maximum(p -> spherical_distance(c, p), pts)
     step = deg2rad(max(x1 - x0, y1 - y0)) / n
     r = r + step
+    return r <= π / 2 ? SphericalCap(c, r) : _polar_cap(y0, y1)
+end
+# The cap about a pole that holds latitudes y0 to y1, with room for the arcs that bulge past a parallel.
+function _polar_cap(y0, y1)
+    fromnorth, fromsouth = deg2rad(90 - y0), deg2rad(90 + y1)
+    r = min(fromnorth, fromsouth) + 1e-4
     r < π || return _full_cap()
-    return SphericalCap(c, r)
+    return SphericalCap(UnitSphericalPoint(0.0, 0.0, fromnorth <= fromsouth ? 1.0 : -1.0), r)
 end
 
 # --- queries ------------------------------------------------------------------
