@@ -197,7 +197,14 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
 
     @testset "containment in small planar cells" begin
         tilted = CellBasedGrid([(1e-7 * (i + j), 1e-7 * (j - i)) for i in 0:3, j in 0:3])
-        @test_broken length(cellsat(tilted, (1.2e-7, 1e-9))) == 1
+        @test length(cellsat(tilted, (1.2e-7, 1e-9))) == 1
+        # every predicate answers as it does for the same picture at unit size
+        answers = map((1.0, 1e-7)) do s
+            g = CellBasedGrid([(s * (i + j), s * (j - i)) for i in 0:5, j in 0:5])
+            region = polygon([(s * x, s * y) for (x, y) in ((1.3, -2.1), (6.7, -1.9), (5.8, 2.6), (2.2, 1.7))])
+            [query(g, p(region)) for p in (Intersects, Within, CoveredBy, Disjoint, CentroidIn)]
+        end
+        @test answers[1] == answers[2] && !isempty(answers[1][2])
     end
 
     @testset "orientation of a CellBasedGrid" begin

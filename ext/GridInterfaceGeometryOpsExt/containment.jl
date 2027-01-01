@@ -1,5 +1,6 @@
 # --- interior tests ---------------------------------------------------------
-# planar ring, closed (boundary counts): crossing number + on-segment check.
+# planar ring, closed (boundary counts): crossing number + on-segment check. `tol` is a
+# distance from the side, whatever the length of the side.
 function _in_ring_planar(ring, q; tol=1e-12)
     x, y = q
     inside = false
@@ -10,7 +11,7 @@ function _in_ring_planar(ring, q; tol=1e-12)
         x1, y1 = _xy(ring[k]); x2, y2 = _xy(ring[k == last_ ? 1 : k + 1])
         dx, dy = x2 - x1, y2 - y1
         cr = dx * (y - y1) - dy * (x - x1)
-        if abs(cr) <= tol * max(abs(dx) + abs(dy), 1.0) &&
+        if abs(cr) <= tol * (abs(dx) + abs(dy)) &&
            min(x1, x2) - tol <= x <= max(x1, x2) + tol && min(y1, y2) - tol <= y <= max(y1, y2) + tol
             return true
         end
@@ -28,7 +29,7 @@ function _on_ring_planar(ring, q; tol=1e-12)
     for k in 1:n
         x1, y1 = _xy(ring[k]); x2, y2 = _xy(ring[mod1(k + 1, n)])
         dx, dy = x2 - x1, y2 - y1
-        abs(dx * (y - y1) - dy * (x - x1)) <= tol * max(abs(dx) + abs(dy), 1.0) &&
+        abs(dx * (y - y1) - dy * (x - x1)) <= tol * (abs(dx) + abs(dy)) &&
             min(x1, x2) - tol <= x <= max(x1, x2) + tol && min(y1, y2) - tol <= y <= max(y1, y2) + tol && return true
     end
     return false

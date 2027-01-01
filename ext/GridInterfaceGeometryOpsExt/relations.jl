@@ -2,13 +2,15 @@
 function _seg_relation(::Planar, a, b, c, d; tol=1e-12)
     o(p, q, r) = (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1])
     s = tol * max(1.0, abs(a[1]), abs(a[2]), abs(b[1]), abs(b[2]))
+    # `o` is a distance from p-q times the length of p-q, so a short segment has a smaller bound
+    sab = s * min(1.0, abs(b[1] - a[1]) + abs(b[2] - a[2])); scd = s * min(1.0, abs(d[1] - c[1]) + abs(d[2] - c[2]))
     d1 = o(c, d, a); d2 = o(c, d, b); d3 = o(a, b, c); d4 = o(a, b, d)
-    if ((d1 > s && d2 < -s) || (d1 < -s && d2 > s)) && ((d3 > s && d4 < -s) || (d3 < -s && d4 > s))
+    if ((d1 > scd && d2 < -scd) || (d1 < -scd && d2 > scd)) && ((d3 > sab && d4 < -sab) || (d3 < -sab && d4 > sab))
         return :cross
     end
-    on(p, q, r, dd) = abs(dd) <= s && min(p[1], q[1]) - s <= r[1] <= max(p[1], q[1]) + s &&
+    on(p, q, r, dd, bound) = abs(dd) <= bound && min(p[1], q[1]) - s <= r[1] <= max(p[1], q[1]) + s &&
         min(p[2], q[2]) - s <= r[2] <= max(p[2], q[2]) + s
-    (on(c, d, a, d1) || on(c, d, b, d2) || on(a, b, c, d3) || on(a, b, d, d4)) && return :touch
+    (on(c, d, a, d1, scd) || on(c, d, b, d2, scd) || on(a, b, c, d3, sab) || on(a, b, d, d4, sab)) && return :touch
     return :none
 end
 function _seg_relation(::Spherical, a, b, c, d; tol=1e-12)
