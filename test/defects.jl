@@ -105,7 +105,7 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     @testset "spherical cells of any shape" begin
         triangle = [polygon([lonlat(0, 0), lonlat(40, 0), lonlat(0, 40)])]
         as(shape) = PolygonVectorGrid(sphere, triangle; cellshape=shape)
-        @test_broken Tuple(cell_centroid(as(GeneralCells()), 1)) == Tuple(cell_centroid(as(ConvexCells()), 1))
+        @test Tuple(cell_centroid(as(GeneralCells()), 1)) == Tuple(cell_centroid(as(ConvexCells()), 1))
         # the antipode of a point on a cell's edge is far from the cell
         general = PolygonVectorGrid(sphere, cells_of(globe); cellshape=GeneralCells())
         mid(g, i) = (r = cell_boundary(g, i); p = Tuple(r[1]) .+ Tuple(r[2]); UnitSphericalPoint((p ./ sqrt(sum(abs2, p)))...))

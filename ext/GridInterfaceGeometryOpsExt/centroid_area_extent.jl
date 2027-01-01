@@ -24,7 +24,10 @@ end
 
 GridInterface.fallback_centroid(m::Spherical, grid, i) = _spherical_centroid(cellshape(grid), m, grid, i)
 _spherical_centroid(::SingleRing, m, grid, i) = _mean_direction(_cellpoints(grid, i))
-_spherical_centroid(::GridInterface.CellShape, m, grid, i) = _mean_direction(_eachpoint(m, cell_geometry(grid, i)))
+_spherical_centroid(::GridInterface.CellShape, m, grid, i) = _mean_direction(_eachvertex(m, cell_geometry(grid, i)))
+# The vertices of a polygon or multipolygon, without the point that closes each ring.
+_eachvertex(m, geom) = (r[k] for p in (GI.trait(geom) isa GI.MultiPolygonTrait ? GI.getgeom(geom) : (geom,))
+    for r in (_RingView(m, ring) for ring in GI.getring(p)) for k in 1:length(r))
 function _mean_direction(pts)
     s = (0.0, 0.0, 0.0)
     for p in pts
