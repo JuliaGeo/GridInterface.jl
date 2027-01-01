@@ -92,6 +92,9 @@ A transformation from Proj or CoordinateTransformations knows its inverse, so th
 transform = GO.UnitSphereFromGeographic() ∘ Proj.Transformation(crs, "EPSG:4326"; always_xy = true)
 ```
 
+The example file [`docs/examples/scene_collection.jl`](https://github.com/JuliaGeo/GridInterface.jl/blob/main/docs/examples/scene_collection.jl)
+uses this to join satellite images in several map projections into one grid.
+
 Both `RegularGrid` and `CellBasedGrid` look at the coordinates to see whether the last
 column of cells meets the first, as on a global grid, and whether a row ends in a pole.
 The keywords `periodic` and `collapsed` let you state this yourself.

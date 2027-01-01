@@ -1,13 +1,17 @@
 [deps]
+CoordinateTransformations = "150eb455-5306-5404-9cee-2592286d6298"
 DimensionalData = "0703355e-b756-11e9-17c0-8b28908087d0"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Extents = "411431e0-e8b7-467b-b5e0-f676ba4f2910"
 GLMakie = "e9467ef8-e4e7-5192-8a1a-b1aee30e663a"
 GeoInterface = "cf35fbd7-0cd7-5166-be24-54bfbe79505f"
 GeoMakie = "db073c08-6b98-4ee5-b6a4-5efafb3259c6"
 GeometryOps = "3251bfac-6a57-4b6d-aa61-ac1fef2975ab"
 GeometryOpsCore = "05efe853-fabf-41c8-927e-7063c8b9f013"
 GridInterface = "ae69c2d7-6fba-4c43-9473-473fff3cdc1f"
+Proj = "c94c279d-25a6-4763-9509-64d165bea63e"
 SpatialTreeInterface = "bf42099b-6274-40f2-a94d-272408263a4f"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 UnitSphericalGeometryCore = "374d2b58-edf9-4f97-868a-42ae1c074d0a"
 
 [sources]
