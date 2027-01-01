@@ -92,10 +92,10 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         octants = [s > 0 ? polygon([lonlat(a, 0), lonlat(a + 90, 0), lonlat(0, 90)]) :
                            polygon([lonlat(a + 90, 0), lonlat(a, 0), lonlat(0, -90)]) for a in 0:90:270, s in (1, -1)]
         stored = ExplicitPolygonGrid(sphere, octants)
-        @test_broken within(grid_extent(stored), lonlat(45, 45))
+        @test within(grid_extent(stored), lonlat(45, 45))
         # a block wider than a hemisphere: the cap around its vertices need not hold its edges
         quarter = ExplicitPolygonGrid(sphere, reshape(cells_of(globe), 36, 18)[:, 1:12])
-        @test_broken (e = grid_extent(quarter); e.radius <= π / 2 || e.radius >= π)
+        @test (e = grid_extent(quarter); e.radius <= π / 2 || e.radius >= π)
         # every cell whose extent meets the region is a candidate
         caps = [GridInterface.SphericalCap(lonlat(x, y), 0.02) for x in -175:25:175 for y in -80:7:80]
         meets(c) = [i for i in 1:ncells(globe) if Extents.intersects(cell_extent(globe, i), c)]

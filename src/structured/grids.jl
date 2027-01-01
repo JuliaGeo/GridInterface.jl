@@ -274,6 +274,8 @@ function _blockextent(::Spherical, g::ExplicitPolygonGrid, f, ir::UnitRange{Int}
     end
     isempty(all_points) && return SphericalCap(UnitSphericalPoint(0.0, 0.0, 1.0), 0.0)
     center = _normalize3(sum(all_points) / length(all_points))
-    radius = maximum(p -> spherical_distance(center, p), all_points)
-    return SphericalCap(center, radius * 1.0001)
+    isfinite(center[1]) || return _whole_sphere_cap(Float64)             # no mean direction
+    radius = maximum(p -> spherical_distance(center, p), all_points) * 1.0001
+    # a cap wider than a hemisphere is not convex: it may miss the edges between the vertices it holds
+    return radius <= pi / 2 ? SphericalCap(center, radius) : _whole_sphere_cap(Float64)
 end
