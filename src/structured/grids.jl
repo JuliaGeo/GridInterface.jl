@@ -49,7 +49,8 @@ _vertexmaxneighbors(collapsed) = (collapsed[1] || collapsed[2]) ? nothing : 8
 
 One lattice face from an `(n1+1) × (n2+1)` matrix of corner points: cell
 `(i, j)` has the corners `points[i, j], points[i+1, j], points[i+1, j+1],
-points[i, j+1]`. A `UnitSphericalPoint` matrix is `Spherical()`, anything
+points[i, j+1]`, counter-clockwise: a matrix whose cells all run clockwise throws an
+`ArgumentError`. A `UnitSphericalPoint` matrix is `Spherical()`, anything
 else `Planar()`, unless the manifold is given.
 
 `periodic` and `collapsed` (each an `NTuple{2,Bool}`, per lattice axis)
@@ -69,9 +70,33 @@ end
 Base.broadcastable(g::CellBasedGrid) = Ref(g)
 CellBasedGrid(points::AbstractMatrix; kw...) =
     CellBasedGrid(eltype(points) <: UnitSphericalPoint ? Spherical() : Planar(), points; kw...)
-CellBasedGrid(manifold::Manifold, points::AbstractMatrix; periodic=nothing, collapsed=nothing) =
-    CellBasedGrid(manifold, points, _seamflag(periodic, () -> _periodic(points)),
+function CellBasedGrid(manifold::Manifold, points::AbstractMatrix; periodic=nothing, collapsed=nothing)
+    _check_orientation(manifold, points)
+    return CellBasedGrid(manifold, points, _seamflag(periodic, () -> _periodic(points)),
         _seamflag(collapsed, () -> _collapsed(points)))
+end
+# One counter-clockwise cell settles it: the cells of a lattice run the same way, and a degenerate one says nothing.
+function _check_orientation(manifold, points)
+    clockwise = false
+    for j in 1:size(points, 2)-1, i in 1:size(points, 1)-1
+        turn = _quadturn(iscurved(manifold), points[i, j], points[i+1, j], points[i+1, j+1], points[i, j+1])
+        turn > 1e-6 && return nothing
+        clockwise |= turn < -1e-6
+    end
+    clockwise && throw(ArgumentError("CellBasedGrid: the corners `points[i, j]`, `points[i+1, j]`, `points[i+1, j+1]`, " *
+        "`points[i, j+1]` of every cell run clockwise, and cells are counter-clockwise. Reverse one dimension of `points`, " *
+        "and of the data on the cells."))
+    return nothing
+end
+# The sine of the angle from the diagonal a-c to the diagonal b-d: positive for a counter-clockwise quadrilateral.
+function _quadturn(curved, a, b, c, d)
+    p, q, r, s = GridInterface.Geometry._coords.((a, b, c, d))
+    u, v = r .- p, s .- q
+    curved || return (u[1] * v[2] - u[2] * v[1]) / sqrt(sum(abs2, u) * sum(abs2, v))
+    w = (u[2] * v[3] - u[3] * v[2], u[3] * v[1] - u[1] * v[3], u[1] * v[2] - u[2] * v[1])
+    up = p .+ q .+ r .+ s
+    return sum(w .* up) / sqrt(sum(abs2, u) * sum(abs2, v) * sum(abs2, up))
+end
 function _periodic(points)
     ni, nj = size(points)
     return (all(b -> GridInterface._near(points[1, b], points[ni, b]), 1:nj),

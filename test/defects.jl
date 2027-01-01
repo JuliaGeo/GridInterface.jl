@@ -176,8 +176,11 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     end
 
     @testset "orientation of a CellBasedGrid" begin
-        clockwise = CellBasedGrid([lonlat(10i, -10j) for i in 0:3, j in 0:3])
-        @test_broken cellat(clockwise, lonlat(5, -5)) == 1
+        @test refuses(() -> CellBasedGrid([lonlat(10i, -10j) for i in 0:3, j in 0:3]))
+        @test refuses(() -> CellBasedGrid([(i, -j) for i in 0:3, j in 0:3]))
+        # cells without area, here a pole row and a row of no points, say nothing of the orientation
+        masked = [j == 0 ? lonlat(0, -90) : j == 1 ? UnitSphericalPoint(NaN, NaN, NaN) : lonlat(10i, 10j) for i in 0:3, j in 0:4]
+        @test ncells(CellBasedGrid(masked)) == 12
     end
 
     @testset "subsets, tiles and wrappers" begin
