@@ -125,10 +125,15 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         # a block wider than a hemisphere: the cap around its vertices need not hold its edges
         quarter = ExplicitPolygonGrid(sphere, reshape(cells_of(globe), 36, 18)[:, 1:12])
         @test (e = grid_extent(quarter); e.radius <= π / 2 || e.radius >= π)
-        # every cell whose extent meets the region is a candidate
-        caps = [GridInterface.SphericalCap(lonlat(x, y), 0.02) for x in -175:25:175 for y in -80:7:80]
-        meets(c) = [i for i in 1:ncells(globe) if Extents.intersects(cell_extent(globe, i), c)]
-        @test_broken all(c -> issubset(meets(c), query_candidates(globe, c)), caps)
+        # every cell that touches the region is a candidate, whatever its own extent does
+        centers = [(x, y) for x in -175:25:175 for y in -80:7:80]
+        for g in (globe, CellBasedGrid([Structured.facevertex(globe, 1, a, b) for a in 1:37, b in 1:19]), PolygonVectorGrid(sphere, cells_of(globe)))
+            @test all(centers) do (x, y)
+                found = query_candidates(g, GridInterface.SphericalCap(lonlat(x, y), 0.02))
+                inside = [lonlat(x + a / cosd(y), y + b) for a in (-0.7, 0, 0.7), b in (-0.7, 0, 0.7)]
+                all(i -> i in found || !any(p -> cell_contains(g, i, p), inside), 1:ncells(g))
+            end
+        end
     end
 
     @testset "spherical cells of any shape" begin

@@ -117,9 +117,13 @@ query(grid, region) = query(grid, Intersects(region))
 """
     query_candidates(grid, region) -> Vector{Int}
 
-Ascending indices of the cells whose [`cell_extent`](@ref GridInterface.Geometry.cell_extent) intersects the
-covering extent of `region` (no exact test: a superset of every predicate's
-answer).
+Ascending indices of the cells that may touch `region`, by comparing extents only.
+
+Every cell that shares a point with `region` is among them, so they are a superset of the
+answer of every predicate but `Disjoint`. Other cells may be too. A cell whose
+[`cell_extent`](@ref GridInterface.Geometry.cell_extent) meets the covering extent of `region`, but which does
+not touch `region` itself, may be left out: the nodes of the tree cover the cells under
+them, not those cells' extents.
 """
 function query_candidates(grid, region)
     m = best_manifold(grid)
