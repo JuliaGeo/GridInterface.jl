@@ -154,9 +154,9 @@ end
 Whether the cell indices of face `f` ascend with `i` fastest, then `j`
 (`faceindex(grid, f, i, j) == faceindex(grid, f, 1, 1) + (i - 1) + (j - 1) * ni`),
 so a lattice block's cell indices are strictly ascending in lattice order and
-a tile chunk keeps its block in its type. Default `true` (the three concrete
-grids); a face whose data order is something else (ring order, a
-space-filling curve) answers `false` and its tiles are sorted subsets.
+a tile chunk keeps its block in its type. Default `true`. A face whose
+data order is something else (ring order, a space-filling curve, an image whose first
+row is the northernmost) answers `false`, and its tiles are sorted subsets.
 """
 facecolumnmajor(grid, f) = true
 

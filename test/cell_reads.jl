@@ -31,23 +31,23 @@
     @testset "a planar axis pair skips the test of the sides only where no side can collapse" begin
         regular = RegularGrid(collect(0.0:0.5:4.0), collect(-1.0:0.25:1.0))
         @test regular.distinct
-        # neighbouring values within the tolerance, in one order only, and equal
+        # neighbouring values within the tolerance, in one order only, and in both
         tight = RegularGrid([0.0, nextfloat(1e-12), 1.0, 2.0], [0.0, 1.0, 2.0])
         @test !GridInterface.Geometry._nearcoord(0.0, nextfloat(1e-12)) && GridInterface.Geometry._nearcoord(nextfloat(1e-12), 0.0)
-        repeated = RegularGrid([0.0, 1.0, 2.0], [0.0, 1.0, 1.0, 2.0])
+        nearly = RegularGrid([0.0, 1.0, 2.0], [0.0, 1.0, nextfloat(1.0), 2.0])
         close = RegularGrid([0.0, 1.0, 1.0 + 1e-13, 2.0], [0.0, 1.0])
-        @test !tight.distinct && !repeated.distinct && !close.distinct
+        @test !tight.distinct && !nearly.distinct && !close.distinct
         integers = RegularGrid(0:4, 0:3)
         @test integers.distinct
-        for g in (regular, tight, repeated, close, integers)
+        for g in (regular, tight, nearly, close, integers)
             @test all(k -> cell_boundary(g, k) === generic(g, k), 1:ncells(g))
             @test all(k -> cell_corners(g, k) === generic(g, k), 1:ncells(g))
             @test all(k -> length(generic(g, k)) < 2 || cell_geometry(g, k) === RP(generic(g, k)), 1:ncells(g))
         end
-        @test length(cell_boundary(tight, 1)) == 3 && length(cell_boundary(repeated, 3)) == 2 && length(cell_boundary(close, 2)) == 2
+        @test length(cell_boundary(tight, 1)) == 3 && length(cell_boundary(nearly, 3)) == 2 && length(cell_boundary(close, 2)) == 2
         @test all(k -> length(cell_boundary(regular, k)) == 4, 1:ncells(regular))
         # the five-argument constructor finds the flag itself
-        @test RegularGrid(GOC.Planar(), [0.0, 1.0], [0.0, 0.0], (false, false), (false, false)).distinct == false
+        @test RegularGrid(GOC.Planar(), [0.0, 1.0], [0.0, nextfloat(0.0)], (false, false), (false, false)).distinct == false
         @test_noalloc cell_geometry(regular, 7)
         @test @inferred(cell_geometry(regular, 7)) == cell_geometry(regular, 7)
     end

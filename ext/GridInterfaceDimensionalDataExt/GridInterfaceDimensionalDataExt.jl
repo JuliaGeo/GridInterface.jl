@@ -2,9 +2,8 @@
 Grids from DimensionalData. Activates when DimensionalData is loaded, and adds
 `gridify` for an `AbstractDimArray` and for a tuple of dimensions.
 
-The lattice is a `Structured.RegularGrid`, whose axes ascend with X first, so its
-cells are counter-clockwise. [`DimensionalGrid`](@ref) numbers those cells in the
-array's storage order.
+The lattice is a `Structured.RegularGrid`, which numbers its cells with X first and in the
+directions of the lookups. [`DimensionalGrid`](@ref) also takes an array with Y first.
 """
 module GridInterfaceDimensionalDataExt
 

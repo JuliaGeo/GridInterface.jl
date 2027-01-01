@@ -8,8 +8,8 @@
     TileIndices(grid, face, ir, jr)
 
 The cell indices of the `ir × jr` block of face `face`, lazily, `i` fastest:
-strictly ascending when the face's cell indices are column-major (the three
-concrete grids), so `Subset(grid, TileIndices(...))` is a valid subset that
+strictly ascending when the face's cell indices are column-major
+([`facecolumnmajor`](@ref)), so `Subset(grid, TileIndices(...))` is a valid subset that
 keeps its block in its type.
 """
 struct TileIndices{G} <: AbstractVector{Int}

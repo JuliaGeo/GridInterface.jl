@@ -122,18 +122,22 @@ GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.c
 
 One lattice face with separable axes: vertex `(a, b)` is `(x[a], y[b])` on
 the plane (`Planar()`, the default) or the unit-sphere point of longitude
-`x[a]` and latitude `y[b]` on `Spherical()`. Axes ascend: any other order throws an
-`ArgumentError`. So does a longitude axis that spans more than 360°, or a column of
-180° or more, since cells have geodesic edges. Axes with a `transform` are not degrees,
-and only their order counts. Point location is
+`x[a]` and latitude `y[b]` on `Spherical()`. Cell `i + (j - 1) * nx` is between `x[i]` and
+`x[i+1]`, and between `y[j]` and `y[j+1]`. Each axis ascends or descends: any other order, or
+a repeated value, throws an `ArgumentError`. So does a longitude axis that spans more than
+360°, or a column of 180° or more, since cells have geodesic edges. Axes with a `transform`
+are not degrees, and only their order counts. The corners of a cell run counter-clockwise
+whatever the directions of the axes, so on an axis that descends the lattice of the face
+runs against it: see [`facecell`](@ref). Point location is
 the axis floor; block and cell extents are four reads on the plane (its
 quadtree's node extents are cheap there) and come from the block's four corners
 on a curved manifold, whatever its size. There every read of a vertex computes it, so [`has_expensive_cell_geometry`](@ref GridInterface.Geometry.has_expensive_cell_geometry)
 is `true` there and [`GridAndFaceMatrices`](@ref) stores the vertices.
 
-`periodic` and `collapsed` (each an `NTuple{2,Bool}`, per axis) declare the
+`periodic` and `collapsed` (each an `NTuple{2,Bool}`) declare the
 seams: a periodic axis closes on itself (longitude spanning 360°), a
-collapsed row is a pole. When `nothing` they are detected from the axes: on
+collapsed row is a pole. `periodic` is per axis, and `collapsed` is for the
+first and the last value of `y`. When `nothing` they are detected from the axes: on
 a curved manifold `x` is periodic when it spans 360° to within `1e-9 × 360`,
 and `y` collapses at an end reaching `±90`; a plane has neither. That
 default reads a span off by more than the tolerance as an open border; a
@@ -156,7 +160,7 @@ Cells still have geodesic edges between their vertices.
   where that exists, as for a composition of Proj or CoordinateTransformations
   transformations. It returns coordinates in the range of the axes, also where they continue
   past the 180° meridian. Without one every function still works, and `cellat` searches from cell to cell instead.
-- `transform` must keep the orientation: one that mirrors the plane is refused.
+- `transform` may mirror the axes, as that of an image whose rows count down from the north.
 - Cells must be convex.
 - Seams are detected from the transformed vertices of the border. `periodic` and
   `collapsed` skip that.
@@ -176,33 +180,58 @@ struct RegularGrid{M<:Manifold,DX,DY,T,I}
     inverse::I
     # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
     distinct::Bool
+    # whether the lattice of the face runs against each axis, and whether its second chart coordinate is `-y`
+    reversed::NTuple{2,Bool}
+    mirrored::Bool
     function RegularGrid(manifold::M, x::DX, y::DY, periodic::NTuple{2,Bool}, collapsed::NTuple{2,Bool},
-            transform::T=identity, inverse::I=_inverse(transform)) where {M<:Manifold,DX,DY,T,I}
+            transform::T=identity, inverse::I=_inverse(transform), mirrored::Bool=false) where {M<:Manifold,DX,DY,T,I}
         _check_axis(:x, x)
         _check_axis(:y, y)
         # the axes under a transform are not degrees
         transform === identity && iscurved(manifold) && _check_longitudes(x)
         return new{M,DX,DY,T,I}(manifold, x, y, periodic, collapsed, transform, inverse,
-            transform === identity && _distinct(x) && _distinct(y))
+            transform === identity && _distinct(x) && _distinct(y),
+            (_descends(x), _descends(y) != mirrored), mirrored)
     end
 end
-# Point location searches an axis as a sorted vector, and a descending one turns every cell clockwise. Repeated values may stay.
+# Point location searches an axis as a sorted vector.
 function _check_axis(name, x)
     length(x) >= 2 || throw(ArgumentError("RegularGrid: the $name axis holds $(length(x)) cell edges, and one cell needs two"))
-    issorted(x) && !any(isnan, x) || throw(ArgumentError(
-        "RegularGrid: the $name axis must ascend, and it does not. Reverse a descending axis, and the data along it."))
+    descends = _descends(x)
+    all(k -> descends ? x[k] > x[k+1] : x[k] < x[k+1], 1:length(x)-1) || throw(ArgumentError(
+        "RegularGrid: the $name axis must ascend or descend, without repeated values or NaN, and it does not."))
     return nothing
 end
+_descends(x) = first(x) > last(x)
 # A great circle joins two meridians the short way round, so no geodesic cell is 180° wide. Columns past a
 # full circle lie over the first ones.
 function _check_longitudes(x)
-    all(k -> Float64(x[k+1]) - Float64(x[k]) < 180 * (1 - 1e-9), 1:length(x)-1) || throw(ArgumentError(
+    all(k -> abs(Float64(x[k+1]) - Float64(x[k])) < 180 * (1 - 1e-9), 1:length(x)-1) || throw(ArgumentError(
         "RegularGrid: a column spans 180 degrees of longitude or more, and no cell with geodesic edges does. " *
         "Split it into three columns or more around the globe."))
-    span = Float64(last(x)) - Float64(first(x))
+    span = abs(Float64(last(x)) - Float64(first(x)))
     span <= 360 * (1 + max(1e-9, 4 * Float64(eps(float(eltype(x)))))) || throw(ArgumentError(
         "RegularGrid: the x axis spans $span degrees of longitude, so its cells overlap. Drop the columns past 360 degrees."))
     return nothing
+end
+# An axis of a `RegularGrid` in the order of its face, and with the sign that makes it ascend.
+struct FaceAxis{T,X<:AbstractVector{T}} <: AbstractVector{T}
+    values::X
+    reversed::Bool
+    negated::Bool
+end
+Base.size(a::FaceAxis) = size(a.values)
+Base.IndexStyle(::Type{<:FaceAxis}) = IndexLinear()
+Base.@propagate_inbounds function Base.getindex(a::FaceAxis, k::Int)
+    v = a.values[_along(a.reversed, k, length(a.values))]
+    return a.negated ? -v : v
+end
+# On the values themselves, where a range answers by arithmetic. The keyword `rev` allocates.
+function Base.searchsortedlast(a::FaceAxis, v::Real)
+    w = a.negated ? -v : v
+    a.reversed || return a.negated ? searchsortedlast(a.values, w, Base.Order.Reverse) : searchsortedlast(a.values, w)
+    n = length(a.values) + 1
+    return n - (a.negated ? searchsortedfirst(a.values, w) : searchsortedfirst(a.values, w, Base.Order.Reverse))
 end
 # The test `Corners` makes of a planar cell's sides, made once of the axis: both orders, as the ring runs both ways.
 _distinct(x) = all(k -> !_nearaxis(x[k], x[k+1]) && !_nearaxis(x[k+1], x[k]), 1:length(x)-1)
@@ -214,28 +243,43 @@ function RegularGrid(manifold::Manifold, x, y; transform=identity, inverse=_inve
     inverse === identity || throw(ArgumentError("`inverse` is the inverse of `transform`, and no `transform` is given"))
     return RegularGrid(manifold, x, y,
         _seamflag(periodic, () -> (_spansperiod(x, _axisperiod(manifold)[1]), _spansperiod(y, _axisperiod(manifold)[2]))),
-        _seamflag(collapsed, () -> (iscurved(manifold) && first(y) <= -90, iscurved(manifold) && last(y) >= 90)))
+        _seamflag(collapsed, () -> (iscurved(manifold) && abs(first(y)) >= 90, iscurved(manifold) && abs(last(y)) >= 90)))
 end
 # a lon axis spanning its period closes on itself
-_spansperiod(x, period) = period !== nothing && abs((last(x) - first(x)) - period) <= 1e-9 * period
+_spansperiod(x, period) = period !== nothing && abs(abs(last(x) - first(x)) - period) <= 1e-9 * period
 GOC.best_manifold(g::RegularGrid) = g.manifold
 nfaces(::RegularGrid) = 1
-@inline faceindex(g::RegularGrid, f, i, j) = _colmajor_index(g, i, j)
-@inline facecell(g::RegularGrid, k) = _colmajor_cell(g, k)
 facesize(g::RegularGrid, f) = (length(g.x) - 1, length(g.y) - 1)
-Base.@propagate_inbounds facevertex(g::RegularGrid, f, a, b) =
-    _istransformed(g) ? _transformedpoint(g, g.x[a], g.y[b]) : _vertex(g.manifold, g.x[a], g.y[b])
+# The lattice of the face is the one whose cells run counter-clockwise, and the cell indices follow the
+# axes as given. `_along` turns a place on the lattice into a place on the axis, and back.
+@inline _along(reversed, k, n) = reversed ? n + 1 - k : k
+@inline function faceindex(g::RegularGrid, f, i, j)
+    ni, nj = facesize(g, f)
+    return _along(g.reversed[1], i, ni) + (_along(g.reversed[2], j, nj) - 1) * ni
+end
+@inline function facecell(g::RegularGrid, k)
+    ni, nj = facesize(g, 1)
+    _, i, j = _colmajor_cell(g, k)
+    return (1, _along(g.reversed[1], i, ni), _along(g.reversed[2], j, nj))
+end
+facecolumnmajor(g::RegularGrid, f) = g.reversed === (false, false)
+Base.@propagate_inbounds function facevertex(g::RegularGrid, f, a, b)
+    x, y = g.x[_along(g.reversed[1], a, length(g.x))], g.y[_along(g.reversed[2], b, length(g.y))]
+    return _istransformed(g) ? _transformedpoint(g, x, y) : _vertex(g.manifold, x, y)
+end
 _vertex(::Planar, x, y) = (x, y)
 _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
+# the collapsed rows in the order of the lattice
+@inline _latticecollapsed(g::RegularGrid) = g.reversed[2] ? reverse(g.collapsed) : g.collapsed
 @inline facecross(g::RegularGrid, f, i, j, s) =
-    ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
-facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
+    ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, _latticecollapsed(g), ni, nj, i, j, s))
+facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, _latticecollapsed(g), f, a, b)
 GridInterface.maxneighbors(::RegularGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 has_faceaxes(g::RegularGrid, f) = g.inverse !== nothing
-faceaxes(g::RegularGrid, f) = (g.x, g.y)
+faceaxes(g::RegularGrid, f) = (FaceAxis(g.x, g.reversed[1], false), FaceAxis(g.y, g.reversed[2], g.mirrored))
 function facecoords(g::RegularGrid, f, p)
-    _istransformed(g) && return _axiscoords(g, p)
+    _istransformed(g) && return _chartcoords(g, _axiscoords(g, p))
     return iscurved(g.manifold) ? GeographicFromUnitSphere()(p) : (Float64(GI.x(p)), Float64(GI.y(p)))
 end
 # longitude is periodic whatever the grid's span
@@ -243,12 +287,12 @@ _axisperiod(m) = iscurved(m) ? (360.0, nothing) : (nothing, nothing)
 # a transformed axis repeats where it closes on itself
 faceperiod(g::RegularGrid, f) = _istransformed(g) ?
     (_closedspan(g.x, g.periodic[1]), _closedspan(g.y, g.periodic[2])) : _axisperiod(g.manifold)
-_closedspan(x, periodic) = periodic ? Float64(last(x) - first(x)) : nothing
+_closedspan(x, periodic) = periodic ? abs(Float64(last(x) - first(x))) : nothing
 # A spherical lon/lat grid that closes on itself and reaches both poles covers the sphere. So does a
 # transformed one that leaves no border: it closes on itself from one pole row to the other.
 GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) && (_istransformed(g) ?
     g.periodic[1] && all(g.collapsed) :
-    (g.periodic[1] || last(g.x) - first(g.x) >= 360) && first(g.y) <= -90 && last(g.y) >= 90)
+    (g.periodic[1] || abs(last(g.x) - first(g.x)) >= 360) && min(first(g.y), last(g.y)) <= -90 && max(first(g.y), last(g.y)) >= 90)
 # This is the hook, so a wrapper sees that the grid answers it itself.
 blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) = _regular_blockextent(g, g, f, ir, jr)
 # The extent of a block of `g`, whose vertices are read through `facevertex(v, ...)`. A block of a planar
@@ -257,7 +301,8 @@ blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) = _regula
 @inline function _regular_blockextent(g::RegularGrid, v, f, ir, jr)
     _istransformed(g) && return _transformed_blockextent(g.manifold, v, f, ir, jr)
     iscurved(g.manifold) && return _lonlat_blockextent(g, v, f, ir, jr)
-    return Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
+    xs, ys = faceaxes(g, f)
+    return Extents.Extent(X=(xs[first(ir)], xs[last(ir)+1]), Y=(ys[first(jr)], ys[last(jr)+1]))
 end
 # The cap of the lon/lat rectangle of `g`, whose corners are read through `facevertex(v, ...)`.
 #
@@ -272,7 +317,8 @@ end
 # Either cap is convex, so it holds the geodesic edges between the vertices, and with them the cells.
 function _lonlat_blockextent(g, v, f, ir, jr)
     length(ir) == 1 && length(jr) == 1 && return structured_blockextent(v, f, ir, jr)
-    south, north = g.y[first(jr)], g.y[last(jr)+1]
+    xs, ys = faceaxes(g, f)
+    south, north = ys[first(jr)], ys[last(jr)+1]
     # a row past a pole is not at the longitude its axis names
     (south >= -90 && north <= 90) || return structured_blockextent(v, f, ir, jr)
     c = (facevertex(v, f, first(ir), first(jr)), facevertex(v, f, last(ir) + 1, first(jr)),
@@ -281,7 +327,7 @@ function _lonlat_blockextent(g, v, f, ir, jr)
     # The vertices between the corners are not measured: leave room for their rounding, which
     # exceeds the cap's relative margin only for a block a few thousand `eps` across.
     slack = T(16 * max(eps(float(eltype(g.x))), eps(float(eltype(g.y)))))
-    if Float64(g.x[last(ir)+1]) - Float64(g.x[first(ir)]) < 180
+    if Float64(xs[last(ir)+1]) - Float64(xs[first(ir)]) < 180
         cap = _spherical_cap(c[1], c[2], c[3], c[4], ())
         return SphericalCap(cap.point, max(cap.radius, cap.radius / T(1.0001) + slack))
     end
@@ -299,11 +345,12 @@ end
     _istransformed(g) && return false
     (iscurved(g.manifold) && float(eltype(g.x)) === Float64 === float(eltype(g.y))) || return false
     abs(p[1]^2 + p[2]^2 + p[3]^2 - 1) <= 1e-14 || return false
-    west, east = Float64(g.x[i]), Float64(g.x[i+1])
-    south, north = Float64(g.y[j]), Float64(g.y[j+1])
+    xs, ys = faceaxes(g, f)
+    west, east = Float64(xs[i]), Float64(xs[i+1])
+    south, north = Float64(ys[j]), Float64(ys[j+1])
     w, h = east - west, north - south
     (w <= 90 && w * h > 1e-6 && south >= -89 && north <= 89) || return false
-    lon = first(g.x) + mod(xy[1] - first(g.x), 360)
+    lon = first(xs) + mod(xy[1] - first(xs), 360)
     bulge = deg2rad(w^2 / 8)
     return west + 1e-3w <= lon <= east - 1e-3w && south + bulge + 1e-3h <= xy[2] <= north - bulge - 1e-3h
 end

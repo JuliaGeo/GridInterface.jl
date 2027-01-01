@@ -39,8 +39,8 @@ Structured
 | a matrix of polygons | [`ExplicitPolygonGrid`](@ref) |
 
 `RegularGrid` takes the edges of the cells, and not their centres, so there is one more
-edge than there are cells. The edges must increase, but they do not have to be evenly
-spaced:
+edge than there are cells. The edges must increase or decrease, but they do not have to be
+evenly spaced:
 
 ```@example structured
 using GridInterface
@@ -56,7 +56,8 @@ ncells(lonlat)
 ```
 
 The cells are numbered along the first coordinate first, like the elements of a Julia
-matrix. Here cells 1 to 4 have latitudes from 30° to 40°.
+matrix. Here cells 1 to 4 have latitudes from 30° to 40°. With the latitudes in the other
+order, as in an image whose first row is the northernmost, they have latitudes from 45° to 50°.
 
 The colour shows the index of each cell:
 

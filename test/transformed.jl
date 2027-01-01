@@ -115,7 +115,7 @@ end
         # an axis from 0 to 360 and an inverse that returns -180 to 180, on a grid that does not close on itself
         @test_throws "in the range of the axes" RegularGrid(sphere, 100.0:10.0:260.0, 0.0:10.0:50.0; transform=usp ∘ RotatedPole())
         @test_throws "no `transform`" RegularGrid(0:3, 0:3; inverse=lonlat_mercator)
-        @test_throws "mirrors" RegularGrid(0:3, 0:3; transform=((x, y),) -> (x, -y))
+        @test_throws "no cell with an area" RegularGrid(0:3, 0:3; transform=((x, y),) -> (x, x))
         # `transform` leads to the manifold, and longitude and latitude are not on it
         @test_throws "UnitSphereFromGeographic() ∘ transform" RegularGrid(sphere, 0:3, 0:3; transform=p -> p .* 2)
         @test_throws "on the plane" RegularGrid(plane, 0:3, 0:3; transform=usp)
@@ -124,9 +124,8 @@ end
         @test @inferred(RegularGrid(sphere, 0.0:3.0, 0.0:3.0; transform=usp ∘ RotatedPole())) isa RegularGrid
     end
 
-    # the axes still ascend, and no limit in degrees holds for them
+    # no limit in degrees holds for the axes
     @testset "axes" begin
-        @test_throws "must ascend" mercator(range(half, -half; length=5), range(-half, half; length=5))
         @test_throws "must ascend" RegularGrid(plane, [0.0, NaN, 2.0], 0.0:3.0; transform=affine)
         @test_throws "cell edges" RegularGrid(plane, [0.0], 0.0:3.0; transform=affine)
         # hundredths of a degree: a column of 1000, and 4000 in all
@@ -138,7 +137,7 @@ end
 
     # the identity is no transform
     @test RegularGrid(sphere, 0:3, 0:3; transform=identity) === RegularGrid(sphere, 0:3, 0:3)
-    @test sizeof(RegularGrid(0:3, 0:3)) == sizeof((0:3, 0:3, (true, true), (true, true), true))
+    @test sizeof(RegularGrid(0:3, 0:3)) == sizeof((0:3, 0:3, (true, true), (true, true), true, (true, true), true))
     @test !STI.node_extent_is_expensive(treeify(RegularGrid(0:3, 0:3))) && STI.node_extent_is_expensive(treeify(named["affine on the plane"]))
     @test GridInterface.has_expensive_cell_geometry(named["affine on the plane"])
     @test occursin("RotatedPole", sprint(show, MIME"text/plain"(), named["rotated pole"]))

@@ -571,5 +571,6 @@ include("integer_edges.jl")
 include("lonlat_extents.jl")
 include("defects.jl")
 include("transformed.jl")
+include("axis_directions.jl")
 
 end

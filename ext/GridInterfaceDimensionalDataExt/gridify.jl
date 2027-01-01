@@ -37,7 +37,9 @@ function _grid(manifold, dims; transform=identity, kw...)
     x, xrev, xtol = _edges(chart, xdim)
     y, yrev, ytol = _edges(chart, ydim)
     _fit!(chart, x, xtol, y, ytol, DD.lookup(ydim))
-    return DimensionalGrid(RegularGrid(manifold, x, y; transform, kw...), xfirst, xrev, yrev)
+    xrev && reverse!(x)
+    yrev && reverse!(y)
+    return DimensionalGrid(RegularGrid(manifold, x, y; transform, kw...), xfirst)
 end
 
 # The ascending cell edges of a dimension, whether its lookup descends, and the

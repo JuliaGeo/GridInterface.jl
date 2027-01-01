@@ -22,14 +22,21 @@ function _inverse(transform)
 end
 
 function _transformedgrid(manifold, x, y, transform, inverse, periodic, collapsed)
+    y = _negatable(y)
     open = RegularGrid(manifold, x, y, (false, false), (false, false), transform, inverse)
-    _check_orientation(open)
-    vertex(a, b) = facevertex(open, 1, a, b)
+    vertex(a, b) = _transformedpoint(open, x[a], y[b])
     g = RegularGrid(manifold, x, y, _seamflag(periodic, () -> _periodic(vertex, length(x), length(y))),
-        _seamflag(collapsed, () -> _collapsed(vertex, length(x), length(y))), transform, inverse)
+        _seamflag(collapsed, () -> _collapsed(vertex, length(x), length(y))), transform, inverse, _mirrors(open))
     inverse === nothing || _check_inverse(g)
     return g
 end
+
+# The second chart coordinate of a mirrored grid is `-y`, which wraps around for an unsigned type.
+_negatable(y) = y
+_negatable(y::AbstractVector{<:Unsigned}) = Int.(y)
+
+# The chart coordinates of axis coordinates, and back: the same flip.
+@inline _chartcoords(g::RegularGrid, (x, y)) = (x, g.mirrored ? -y : y)
 
 # The point on the manifold at axis coordinates (x, y).
 @inline _transformedpoint(g::RegularGrid, x, y) = _onmanifold(g.manifold, g.transform((x, y)))
@@ -42,21 +49,19 @@ end
     "latitude in degrees, pass `GO.UnitSphereFromGeographic() ∘ transform`, where `GO` is GeometryOps." :
     "`transform` must return a point `(x, y)` on the plane, and it returns $p. Is the manifold `Spherical()`?"))
 
-# The image of the point a fraction (s, t) into cell (i, j).
+# The image of the point a fraction (s, t) into the cell between x[i] and x[i+1], and y[j] and y[j+1].
 _insidecell(g::RegularGrid, i, j, s, t) =
     _transformedpoint(g, g.x[i] + s * (g.x[i+1] - g.x[i]), g.y[j] + t * (g.y[j+1] - g.y[j]))
 
-# A cell runs counter-clockwise when a step along x turns left onto a step along y.
-function _check_orientation(g)
+# Whether a step to a greater x turns right onto a step to a greater y.
+function _mirrors(g)
     ni, nj = facesize(g, 1)
     i, j = cld(ni, 2), cld(nj, 2)
-    (i < 1 || j < 1) && return
     p, q, r = _insidecell(g, i, j, 0.5, 0.5), _insidecell(g, i, j, 0.6, 0.5), _insidecell(g, i, j, 0.5, 0.6)
     turn = iscurved(g.manifold) ? _det3(p, q - p, r - p) : (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1])
-    turn > 0 && return
-    throw(ArgumentError(turn < 0 ?
-        "`transform` mirrors the grid, so its cells would run clockwise. Negate one axis, and undo that in `transform`." :
+    (turn > 0 || turn < 0) || throw(ArgumentError(
         "`transform` gives no cell with an area at the middle of the grid: its centre maps to $p"))
+    return (turn < 0) != (_descends(g.x) != _descends(g.y))
 end
 @inline _det3(a, b, c) = a[1] * (b[2] * c[3] - b[3] * c[2]) + a[2] * (b[3] * c[1] - b[1] * c[3]) + a[3] * (b[1] * c[2] - b[2] * c[1])
 
@@ -64,10 +69,10 @@ end
 # inverse on another branch, such as rotated longitudes in -180:180 for an axis in 0:360.
 function _check_inverse(g)
     ni, nj = facesize(g, 1)
-    (ni < 1 || nj < 1) && return
     for (i, j) in ((cld(ni, 2), cld(nj, 2)), (1, 1), (ni, 1), (ni, nj), (1, nj))
-        xy = facecoords(g, 1, _insidecell(g, i, j, 0.5, 0.5))
-        facelocalindex(g, 1, xy[1], xy[2]) == (i, j) && continue
+        xy = _axiscoords(g, _insidecell(g, i, j, 0.5, 0.5))
+        ij = facelocalindex(g, 1, _chartcoords(g, xy)...)
+        ij !== nothing && faceindex(g, 1, ij...) == i + (j - 1) * ni && continue
         centre = ((g.x[i] + g.x[i+1]) / 2, (g.y[j] + g.y[j+1]) / 2)
         throw(ArgumentError("the inverse of `transform` leads from the centre of cell ($i, $j), at $centre on the axes, to $xy. " *
             "Give `inverse`, a function that returns coordinates in the range of the axes, or `inverse = nothing`."))

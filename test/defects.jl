@@ -37,10 +37,14 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     cells_of(g) = [polygon(collect(cell_boundary(g, i))) for i in 1:ncells(g)]
 
     @testset "axes of a RegularGrid" begin
-        @test refuses(() -> RegularGrid(sphere, -180.0:10.0:180.0, 90.0:-10.0:-90.0))
-        @test refuses(() -> RegularGrid(sphere, 180.0:-10.0:-180.0, -90.0:10.0:90.0))
-        @test refuses(() -> RegularGrid(4.0:-1.0:0.0, 0.0:4.0))
+        # an axis may descend, and the cells are numbered along it (axis_directions.jl)
+        @test all(RegularGrid(sphere, -180.0:10.0:180.0, 90.0:-10.0:-90.0).collapsed)
+        @test RegularGrid(sphere, 180.0:-10.0:-180.0, -90.0:10.0:90.0).periodic[1]
         @test refuses(() -> RegularGrid([0.0, 2.0, 1.0, 3.0], 0.0:4.0))
+        @test refuses(() -> RegularGrid([3.0, 1.0, 2.0, 0.0], 0.0:4.0))
+        @test refuses(() -> RegularGrid(0.0:4.0, [0.0, 1.0, 1.0, 2.0]))     # a row of no height
+        @test refuses(() -> RegularGrid(sphere, 380.0:-10.0:0.0, -90.0:10.0:90.0))
+        @test refuses(() -> RegularGrid(sphere, 360.0:-180.0:0.0, -90.0:90.0:90.0))
         @test refuses(() -> RegularGrid([0.0, NaN, 2.0], 0.0:4.0))
         @test refuses(() -> RegularGrid(Float64[], 0.0:4.0))
         # 380° of longitude: cells would overlap

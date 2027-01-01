@@ -2,14 +2,12 @@
     DimensionalGrid
 
 A `RegularGrid` whose cell indices are the linear indices of an array over its X
-and Y dimensions. `xfirst` says whether X is the array's first dimension. `xrev`
-and `yrev` say whether the X and Y lookups descend.
+and Y dimensions. The axes of `lattice` run in the directions of the lookups, and
+`xfirst` says whether X is the array's first dimension.
 """
 struct DimensionalGrid{G<:RegularGrid}
     lattice::G
     xfirst::Bool
-    xrev::Bool
-    yrev::Bool
 end
 Structured.@structured_quadrilateral DimensionalGrid except = (maxneighbors,)
 
@@ -22,27 +20,27 @@ Base.show(io::IO, g::DimensionalGrid) = GridInterface.Utils.show_line(io, g)
 # The edges of the cells, in the order of the array's dimensions and lookups.
 function Base.show(io::IO, ::MIME"text/plain", g::DimensionalGrid)
     GridInterface.Utils.show_header(io, g)
-    x, y = ("X", g.lattice.x, g.xrev), ("Y", g.lattice.y, g.yrev)
-    for (name, edges, rev) in (g.xfirst ? (x, y) : (y, x))
+    x, y = ("X", g.lattice.x), ("Y", g.lattice.y)
+    for (name, edges) in (g.xfirst ? (x, y) : (y, x))
         print(io, "\n  ", name, ": ")
-        GridInterface.Utils.show_ends(io, rev ? view(edges, lastindex(edges):-1:1) : edges)
+        GridInterface.Utils.show_ends(io, edges)
     end
 end
 
-# Lattice cell (i, j) counts from the west and the south; (ix, iy) are the array's subscripts along X and Y.
+# The lattice numbers its cells along X first: the index in an array with Y first is that of the transpose.
+@inline function _transposed(k, n, m)    # from n rows and m columns to m rows and n columns
+    column, row = fldmod1(k, n)
+    return column + (row - 1) * m
+end
 @inline function Structured.faceindex(g::DimensionalGrid, f, i, j)
-    nx, ny = facesize(g, f)
-    ix = g.xrev ? nx + 1 - i : i
-    iy = g.yrev ? ny + 1 - j : j
-    return g.xfirst ? ix + (iy - 1) * nx : iy + (ix - 1) * ny
+    k = faceindex(g.lattice, f, i, j)
+    return g.xfirst ? k : _transposed(k, facesize(g, f)...)
 end
 @inline function Structured.facecell(g::DimensionalGrid, k)
     nx, ny = facesize(g, 1)
-    slow, fast = fldmod1(k, g.xfirst ? nx : ny)
-    ix, iy = g.xfirst ? (fast, slow) : (slow, fast)
-    return (1, g.xrev ? nx + 1 - ix : ix, g.yrev ? ny + 1 - iy : iy)
+    return facecell(g.lattice, g.xfirst ? k : _transposed(k, ny, nx))
 end
-Structured.facecolumnmajor(g::DimensionalGrid, f) = g.xfirst && !g.xrev && !g.yrev
+Structured.facecolumnmajor(g::DimensionalGrid, f) = g.xfirst && Structured.facecolumnmajor(g.lattice, f)
 # A fan is a set of cells, so its lattice indices are renumbered.
 Structured.facefan(g::DimensionalGrid, f, a, b) =
     map(k -> faceindex(g, facecell(g.lattice, k)...), Structured.facefan(g.lattice, f, a, b))
