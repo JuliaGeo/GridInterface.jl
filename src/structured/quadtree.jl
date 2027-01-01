@@ -45,7 +45,8 @@ _child(q::TopDownQuadtreeCursor{G,L,C}, ir, jr) where {G,L,C} =
 
 STI.isspatialtree(::Type{<:TopDownQuadtreeCursor}) = true
 # A node's extent is `blockextent`, derived from the block's perimeter unless
-# the grid has a closed form: a planar `RegularGrid`'s is four axis reads.
+# the grid has a closed form: a planar `RegularGrid`'s is four axis reads, a
+# spherical one's four computed vertices.
 STI.node_extent_is_expensive(::Type{<:TopDownQuadtreeCursor}) = true
 STI.node_extent_is_expensive(::Type{<:TopDownQuadtreeCursor{<:RegularGrid{<:Planar}}}) = false
 

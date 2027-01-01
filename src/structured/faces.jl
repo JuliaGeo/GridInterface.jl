@@ -731,11 +731,15 @@ function structured_cellat(g, p)
         xy === nothing && continue
         ij = facelocalindex(g, f, xy[1], xy[2])
         ij === nothing && continue
+        _isdeepinside(g, f, ij[1], ij[2], xy, p) && return faceindex(g, f, ij[1], ij[2])
         return _repair(m, g, f, ij[1], ij[2], p)
     end
     allaxes && return nothing
     return _walk_cellat(m, g, p)
 end
+
+# Whether chart coordinates `xy` of `p` alone show that `cell_contains` holds for chart cell (i, j) and `p`.
+_isdeepinside(g, f, i, j, xy, p) = false
 
 # On the plane the chart cell is the cell. On the sphere a cell's edges are
 # geodesics, not the chart's parallels: a point just across a parallel can

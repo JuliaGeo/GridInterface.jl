@@ -62,3 +62,4 @@ Structured.facecoords(g::DimensionalGrid, f, p) = Structured.facecoords(g.lattic
 Structured.faceperiod(g::DimensionalGrid, f) = Structured.faceperiod(g.lattice, f)
 Structured.blockextent(g::DimensionalGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     Structured.blockextent(g.lattice, f, ir, jr)
+@inline Structured._isdeepinside(g::DimensionalGrid, f, i, j, xy, p) = Structured._isdeepinside(g.lattice, f, i, j, xy, p)

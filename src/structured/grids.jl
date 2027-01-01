@@ -102,8 +102,8 @@ One lattice face with separable axes: vertex `(a, b)` is `(x[a], y[b])` on
 the plane (`Planar()`, the default) or the unit-sphere point of longitude
 `x[a]` and latitude `y[b]` on `Spherical()`. Axes ascend. Point location is
 the axis floor; block and cell extents are four reads on the plane (its
-quadtree's node extents are cheap there). On a curved manifold every read of a
-vertex computes it, so [`has_expensive_cell_geometry`](@ref GridInterface.Geometry.has_expensive_cell_geometry)
+quadtree's node extents are cheap there) and come from the block's four corners
+on a curved manifold, whatever its size. There every read of a vertex computes it, so [`has_expensive_cell_geometry`](@ref GridInterface.Geometry.has_expensive_cell_geometry)
 is `true` there and [`GridAndFaceMatrices`](@ref) stores the vertices.
 
 `periodic` and `collapsed` (each an `NTuple{2,Bool}`, per axis) declare the
@@ -162,6 +162,56 @@ GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
 # A block of a planar axis pair is four reads. This is the hook, so a wrapper sees that the grid answers it itself.
 blockextent(g::RegularGrid{Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
+# On a curved manifold a block is a longitude/latitude rectangle: its cap comes from its four corners.
+blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
+    iscurved(g.manifold) ? _lonlat_blockextent(g, g, f, ir, jr) : structured_blockextent(g, f, ir, jr)
+# The cap of the lon/lat rectangle of `g`, whose corners are read through `facevertex(v, ...)`.
+#
+# Narrower than 180°: the mean of the corners lies on the rectangle's middle meridian. Along a parallel
+# the distance from there grows with the longitude difference, so the farthest point is on a side meridian.
+# Along a meridian (at most 180° of a great circle) the distance has no maximum under 90° between the ends, so
+# a cap about that centre that holds the corners and is no wider than a hemisphere holds the rectangle.
+#
+# 180° or wider: the distance from a pole depends on latitude alone, so the cap is about the pole of the
+# rectangle's hemisphere, and the whole sphere when the rectangle has both hemispheres.
+#
+# Either cap is convex, so it holds the geodesic edges between the vertices, and with them the cells.
+function _lonlat_blockextent(g, v, f, ir, jr)
+    length(ir) == 1 && length(jr) == 1 && return structured_blockextent(v, f, ir, jr)
+    south, north = g.y[first(jr)], g.y[last(jr)+1]
+    # a row past a pole is not at the longitude its axis names
+    (south >= -90 && north <= 90) || return structured_blockextent(v, f, ir, jr)
+    c = (facevertex(v, f, first(ir), first(jr)), facevertex(v, f, last(ir) + 1, first(jr)),
+        facevertex(v, f, last(ir) + 1, last(jr) + 1), facevertex(v, f, first(ir), last(jr) + 1))
+    T = eltype(c[1])
+    # The vertices between the corners are not measured: leave room for their rounding, which
+    # exceeds the cap's relative margin only for a block a few thousand `eps` across.
+    slack = T(16 * max(eps(float(eltype(g.x))), eps(float(eltype(g.y)))))
+    if Float64(g.x[last(ir)+1]) - Float64(g.x[first(ir)]) < 180
+        cap = _spherical_cap(c[1], c[2], c[3], c[4], ())
+        return SphericalCap(cap.point, max(cap.radius, cap.radius / T(1.0001) + slack))
+    end
+    (south >= 0 || north <= 0) || return _whole_sphere_cap(T)
+    pole = UnitSphericalPoint(zero(T), zero(T), south >= 0 ? one(T) : -one(T))
+    radius = T(1.0001) * max(spherical_distance(pole, c[1]), spherical_distance(pole, c[3])) + slack
+    return radius > T(pi) / 2 ? _whole_sphere_cap(T) : SphericalCap(pole, radius)
+end
+# A point deep enough inside its lon/lat cell is in the geodesic cell too, and the polygon test agrees.
+# The sides of a cell follow its meridians. Its south and north edges leave their parallels by at most
+# (sec(w/2) - 1) / 2 <= w^2 / 8 radians for a width w <= 90°, which `bulge` is in degrees. A thousandth of the
+# cell on top of that exceeds the rounding of the polygon test for cells of more than 1e-6 square degrees
+# below 89° of latitude, for unit points and axes in Float64.
+@inline function _isdeepinside(g::RegularGrid, f, i, j, xy, p::UnitSphericalPoint{Float64})
+    (iscurved(g.manifold) && float(eltype(g.x)) === Float64 === float(eltype(g.y))) || return false
+    abs(p[1]^2 + p[2]^2 + p[3]^2 - 1) <= 1e-14 || return false
+    west, east = Float64(g.x[i]), Float64(g.x[i+1])
+    south, north = Float64(g.y[j]), Float64(g.y[j+1])
+    w, h = east - west, north - south
+    (w <= 90 && w * h > 1e-6 && south >= -89 && north <= 89) || return false
+    lon = first(g.x) + mod(xy[1] - first(g.x), 360)
+    bulge = deg2rad(w^2 / 8)
+    return west + 1e-3w <= lon <= east - 1e-3w && south + bulge + 1e-3h <= xy[2] <= north - bulge - 1e-3h
+end
 # A planar cell with distinct axis values has four sides: the ring needs no test of them.
 @inline function _corners(g::RegularGrid{Planar}, f, i, j)
     c = _lattice_corners(g, f, i, j)

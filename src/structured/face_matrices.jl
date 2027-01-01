@@ -84,6 +84,9 @@ GridInterface.cell_extent(w::GridAndFaceMatrices, k::Integer) =
     _isfamily(w, :cell_extent) ? structured_cell_extent(w, k) : cell_extent(w.grid, k)
 blockextent(w::GridAndFaceMatrices, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     w.own_blockextent ? blockextent(w.grid, f, ir, jr) : structured_blockextent(w, f, ir, jr)
+# The corners of a lon/lat block are read from the matrices.
+blockextent(w::GridAndFaceMatrices{<:RegularGrid}, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
+    iscurved(w.grid.manifold) ? _lonlat_blockextent(w.grid, w, f, ir, jr) : blockextent(w.grid, f, ir, jr)
 
 GridInterface.treeify(w::GridAndFaceMatrices, hint::LeafHint) =
     _isfamilytree(w) ? treeify(w, leaf_capacity(w, hint)) : treeify(w.grid, hint)
