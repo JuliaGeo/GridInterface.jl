@@ -25,6 +25,9 @@ _regionpolys(m, g) = _polys(m, g)
 GridInterface.fallback_region_extent(::Planar, g) = points_box(_allpts(_polys(Planar(), g)))
 GridInterface.fallback_region_extent(m::Spherical, g) = points_cap(_allpts(_polys(m, g)))
 
+# The names of an extent may come in either order.
+GridInterface.query_region(m::Spherical, ext::Extents.Extent{(:Y, :X)}) =
+    GridInterface.query_region(m, Extents.Extent(X=ext.X, Y=ext.Y))
 # A lon/lat box as a covering cap: centre at the mean of its densified boundary,
 # radius the largest boundary distance plus half the sample spacing.
 function GridInterface.query_region(::Spherical, ext::Extents.Extent{(:X, :Y)})

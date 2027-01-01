@@ -65,8 +65,8 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         # the order of the names in an extent carries no meaning
         xy = Extents.Extent(X=(0.0, 20.0), Y=(0.0, 20.0))
         yx = Extents.Extent(Y=(0.0, 20.0), X=(0.0, 20.0))
-        @test_broken query(globe, yx) == query(globe, xy)
-        @test_broken query_candidates(globe, yx) == query_candidates(globe, xy)
+        @test query(globe, yx) == query(globe, xy)
+        @test query_candidates(globe, yx) == query_candidates(globe, xy)
     end
 
     @testset "Within a region with a notch or a hole" begin
