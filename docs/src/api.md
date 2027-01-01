@@ -106,6 +106,21 @@ longitudes may not span more than 360°. The lookups of Rasters.jl (`Projected` 
 only work with `manifold = Planar()`, because GridInterface does not read their coordinate
 reference system.
 
+## Plotting
+
+The grids in GridInterface plot with `poly`, `lines` or `plot` once you load a Makie backend,
+and with `plot` once you load Plots. For a grid type of your own, write the macro line once:
+
+```julia
+GridInterface.@enable_makie Makie MyGrid
+GridInterface.@enable_plots RecipesBase MyGrid
+```
+
+```@docs
+@enable_makie
+@enable_plots
+```
+
 ## Wrapper forwarding
 
 GridInterface has no hidden caches. To keep something that is slow to compute, you put

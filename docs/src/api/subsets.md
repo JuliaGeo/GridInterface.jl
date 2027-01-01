@@ -39,10 +39,9 @@ Here is the larger subset in blue, with the original one on top in orange:
 
 ```@example subsets
 using GLMakie
-cells = [cell_geometry(grid, k) for k in 1:ncells(grid)]
-fig, ax, plt = lines(cells)
-poly!(cells[GridInterface.parentindices(grow(part))]; strokewidth = 1)
-poly!(cells[GridInterface.parentindices(part)]; strokewidth = 1)
+fig, ax, plt = lines(grid)
+poly!(grow(part); strokewidth = 1)
+poly!(part; strokewidth = 1)
 fig
 ```
 
@@ -82,7 +81,7 @@ chunkat(tiles, 8)
 Here each tile has its own colour:
 
 ```@example subsets
-poly(cells; color = [chunkat(tiles, k) for k in 1:ncells(grid)], strokewidth = 1)
+poly(grid; color = [chunkat(tiles, k) for k in 1:ncells(grid)], strokewidth = 1)
 ```
 
 To give a grid blocks of your own choice, use [`mockchunks`](@ref).

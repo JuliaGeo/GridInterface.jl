@@ -61,9 +61,7 @@ The colour shows the index of each cell:
 
 ```@example structured
 using GLMakie, GeoMakie
-cells = [cell_geometry(lonlat, k) for k in 1:ncells(lonlat)]
-cells = GO.transform(GO.GeographicFromUnitSphere(), cells)   # back to longitude and latitude
-poly(cells; color = 1:ncells(lonlat), strokewidth = 1)
+poly(lonlat; color = 1:ncells(lonlat), strokewidth = 1)
 ```
 
 Both `RegularGrid` and `CellBasedGrid` look at the coordinates to see whether the last
@@ -121,9 +119,8 @@ ncells(band)
 ```
 
 ```@example structured
-band_cells = [cell_geometry(band, k) for k in 1:ncells(band)]
-band_cells = GO.transform(GO.GeographicFromUnitSphere(), band_cells)
-poly(band_cells; color = 1:ncells(band), strokewidth = 1, axis = (; type = GlobeAxis))
+GridInterface.@enable_makie Makie CornerGrid   # once for your type
+poly(band; color = 1:ncells(band), strokewidth = 1, axis = (; type = GlobeAxis))
 ```
 
 ```@example structured
@@ -262,7 +259,8 @@ cellat(plots, (1.5, 1.5))
 ```
 
 ```@example structured
-poly([cell_geometry(plots, k) for k in 1:ncells(plots)]; color = 1:ncells(plots))
+GridInterface.@enable_makie Makie PolygonMatrix
+poly(plots; color = 1:ncells(plots))
 ```
 
 GridInterface uses the rows and columns only for the spatial tree and for dividing the

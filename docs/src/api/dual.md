@@ -67,8 +67,8 @@ Here is the grid in blue and its dual in orange:
 
 ```@example vertices
 using GLMakie
-fig, ax, plt = lines([cell_geometry(grid, k) for k in 1:ncells(grid)])
-lines!([cell_geometry(d, k) for k in 1:ncells(d)])
+fig, ax, plt = lines(grid)
+lines!(d)
 fig
 ```
 

@@ -86,9 +86,7 @@ Makie can plot the cell polygons. GeoMakie adds the globe:
 
 ```@example home
 using GLMakie, GeoMakie
-cells = [cell_geometry(lonlat, k) for k in 1:ncells(lonlat)]
-cells = GO.transform(GO.GeographicFromUnitSphere(), cells)  # back to longitude and latitude
-poly(cells; strokewidth = 1, axis = (; type = GlobeAxis))
+poly(lonlat; strokewidth = 1, axis = (; type = GlobeAxis))
 ```
 
 In general, when on the sphere, we use points on the unit sphere (XYZ) as the unit of work.
@@ -116,7 +114,7 @@ Here are Zurich, the cell that contains it, and the neighbours of that cell:
 
 ```@example home
 near = [i; neighbors(lonlat, i)]
-fig, ax, plt = poly(cells[near]; color = near .== i, strokewidth = 1)
+fig, ax, plt = poly(lonlat, near; color = near .== i, strokewidth = 1)
 scatter!(8.5, 47.4; color = :red)
 fig
 ```
@@ -133,9 +131,7 @@ corners = [GO.UnitSphereFromGeographic()((-20 + 2a + 0.5b, 40 + 1.5b - 0.3a)) fo
 curvilinear = Structured.CellBasedGrid(GO.Spherical(), corners)
 ```
 ```@example home
-curvilinear_cells = [cell_geometry(curvilinear, k) for k in 1:ncells(curvilinear)]
-curvilinear_cells = GO.transform(GO.GeographicFromUnitSphere(), curvilinear_cells)
-lines(curvilinear_cells)
+lines(curvilinear)
 ```
 ```@example home
 ncells(curvilinear), cellat(curvilinear, GO.UnitSphereFromGeographic()((-5.0, 45.0)))
@@ -173,7 +169,7 @@ neighbors(regions, 1), neighbors(regions, 4)
 Each cell has its own colour here:
 
 ```@example home
-poly([cell_geometry(regions, k) for k in 1:ncells(regions)]; color = 1:ncells(regions))
+poly(regions; color = 1:ncells(regions))
 ```
 
 For polygons stored in a matrix,
@@ -276,9 +272,8 @@ Here is the curvilinear grid in blue and its dual in orange:
 ```@example home
 using GridInterface.Vertices
 dualgrid = dual(curvilinear)
-dual_cells = [cell_geometry(dualgrid, k) for k in 1:ncells(dualgrid)]
-fig, ax, plt = lines(curvilinear_cells)
-lines!(GO.transform(GO.GeographicFromUnitSphere(), dual_cells))
+fig, ax, plt = lines(curvilinear)
+lines!(dualgrid)
 fig
 ```
 
@@ -309,9 +304,8 @@ Here is a subset of the curvilinear grid, filled in:
 ```@example home
 using GridInterface.Subsets
 part = subset(curvilinear, 20:50)
-part_cells = [cell_geometry(part, k) for k in 1:ncells(part)]
-fig, ax, plt = lines(curvilinear_cells)
-poly!(GO.transform(GO.GeographicFromUnitSphere(), part_cells))
+fig, ax, plt = lines(curvilinear)
+poly!(part)
 fig
 ```
 

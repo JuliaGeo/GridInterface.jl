@@ -70,11 +70,10 @@ that lie completely inside in green. The box is in red:
 
 ```@example location
 using GLMakie
-cells = [cell_geometry(grid, k) for k in 1:ncells(grid)]
-fig, ax, plt = lines(cells)
-poly!(cells[query(grid, box)])
-poly!(cells[query(grid, CentroidIn(box))])
-poly!(cells[query(grid, Within(box))])
+fig, ax, plt = lines(grid)
+poly!(grid, query(grid, box))
+poly!(grid, query(grid, CentroidIn(box)))
+poly!(grid, query(grid, Within(box)))
 lines!(GO.extent_to_polygon(box); color = :red)
 fig
 ```

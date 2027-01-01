@@ -42,10 +42,9 @@ Here are the neighbours of cell 8 in blue and ring 2 in orange:
 
 ```@example neighbors
 using GLMakie
-cells = [cell_geometry(grid, k) for k in 1:ncells(grid)]
-fig, ax, plt = lines(cells)
-poly!(cells[collect(neighbors(grid, 8))]; strokewidth = 1)
-poly!(cells[ring(grid, 8, 2)]; strokewidth = 1)
+fig, ax, plt = lines(grid)
+poly!(grid, neighbors(grid, 8); strokewidth = 1)
+poly!(grid, ring(grid, 8, 2); strokewidth = 1)
 fig
 ```
 
@@ -78,9 +77,9 @@ halo(grid, region)
 Here is the region in blue and its halo in orange:
 
 ```@example neighbors
-fig, ax, plt = lines(cells)
-poly!(cells[region]; strokewidth = 1)
-poly!(cells[halo(grid, region)]; strokewidth = 1)
+fig, ax, plt = lines(grid)
+poly!(grid, region; strokewidth = 1)
+poly!(grid, halo(grid, region); strokewidth = 1)
 fig
 ```
 

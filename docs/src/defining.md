@@ -85,13 +85,12 @@ g = LonLatGrid(-180.0:10.0:180.0, -90.0:10.0:90.0, GO.Spherical())
 ncells(g)
 ```
 
-Makie can plot its cells, here on a globe from GeoMakie:
+One more line lets Makie plot it, here on a globe from GeoMakie:
 
 ```@example defining
 using GLMakie, GeoMakie
-cells = [cell_geometry(g, k) for k in 1:ncells(g)]
-cells = GO.transform(GO.GeographicFromUnitSphere(), cells)   # back to longitude and latitude
-poly(cells; strokewidth = 1, axis = (; type = GlobeAxis))
+GridInterface.@enable_makie Makie LonLatGrid   # once for your type
+poly(g; strokewidth = 1, axis = (; type = GlobeAxis))
 ```
 
 You defined no method for finding a point, but you can find the cell that contains one:
@@ -113,7 +112,7 @@ Here are the cell and its neighbours:
 
 ```@example defining
 near = [i; neighbors(g, i)]
-poly(cells[near]; color = near .== i, strokewidth = 1)
+poly(g, near; color = near .== i, strokewidth = 1)
 ```
 
 Its area is in square metres, because the radius of `GO.Spherical()` is in metres:
@@ -260,6 +259,7 @@ yourself for one of two reasons:
 | numbers its vertices, or has cells that do not meet edge to edge | [Vertices and the dual](#Vertices-and-the-dual) |
 | stores its data in blocks | [Subsets, chunks and wrappers](#Subsets,-chunks-and-wrappers) |
 | is held inside another object, such as a field | [Objects that are not grids](#Objects-that-are-not-grids) |
+| should be drawn by Makie or Plots | [Plotting](@ref) |
 
 One method can speed up others. The default tree is built from cell extents, for
 example, so a fast `cell_extent` also gives you a faster tree. In this map, an arrow
