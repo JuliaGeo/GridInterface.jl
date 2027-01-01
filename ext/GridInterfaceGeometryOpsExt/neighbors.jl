@@ -49,6 +49,9 @@ end
 
 _tol(::Planar, ext) = 1e-9 * max(ext.X[2] - ext.X[1], ext.Y[2] - ext.Y[1], 1e-300)
 _tol(::Spherical, ext) = 1e-9
+# The extent grown by the tolerance of the shared-point test, so that the tree finds every cell the test accepts.
+_widened(e::Extents.Extent, tol) = Extents.Extent(X=(e.X[1] - tol, e.X[2] + tol), Y=(e.Y[1] - tol, e.Y[2] + tol))
+_widened(e::SphericalCap, tol) = SphericalCap(e.point, e.radius + tol)
 
 # azimuth of q about centre c, counter-clockwise seen from outside / from above
 _azimuth(::Planar, c, q) = (a = _xy(c); b = _xy(q); atan(b[2] - a[2], b[1] - a[1]))
@@ -74,8 +77,9 @@ function _neighbors_in(m, grid, tree, i, conn, ::SingleRing)
     ra = check_ring(m, cell_boundary(grid, i))
     ext = cell_extent(grid, i)
     tol = _tol(m, m isa Planar ? ext : nothing)
+    reach = _widened(ext, tol)
     out = Int[]
-    STI.depth_first_search(e -> _ext_intersects(e, ext), tree) do j
+    STI.depth_first_search(e -> _ext_intersects(e, reach), tree) do j
         j == i && return nothing
         k = _shared_points(m, ra, cell_boundary(grid, j), tol)
         (k == 0 || (conn isa Edge && k < 2)) || push!(out, j)

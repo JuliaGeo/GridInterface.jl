@@ -128,7 +128,7 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         left = polygon([(0.0, 0.0), (0.3, 0.0), (0.3, 1.0), (0.0, 1.0)])
         right = polygon([(x, 0.0), (0.6, 0.0), (0.6, 1.0), (x, 1.0)])
         g = PolygonVectorGrid(plane, [left, right])
-        @test_broken neighbors(g, 1) == [2] && neighbors(g, 2) == [1]
+        @test neighbors(g, 1) == [2] && neighbors(g, 2) == [1]
     end
 
     @testset "containment in small planar cells" begin
