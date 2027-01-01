@@ -37,10 +37,9 @@
         repeated = RegularGrid([0.0, 1.0, 2.0], [0.0, 1.0, 1.0, 2.0])
         close = RegularGrid([0.0, 1.0, 1.0 + 1e-13, 2.0], [0.0, 1.0])
         @test !tight.distinct && !repeated.distinct && !close.distinct
-        descending = RegularGrid([3.0, 2.0, 1.0], [0.0, 1.0])
         integers = RegularGrid(0:4, 0:3)
-        @test descending.distinct && integers.distinct
-        for g in (regular, tight, repeated, close, descending, integers)
+        @test integers.distinct
+        for g in (regular, tight, repeated, close, integers)
             @test all(k -> cell_boundary(g, k) === generic(g, k), 1:ncells(g))
             @test all(k -> cell_corners(g, k) === generic(g, k), 1:ncells(g))
             @test all(k -> length(generic(g, k)) < 2 || cell_geometry(g, k) === RP(generic(g, k)), 1:ncells(g))

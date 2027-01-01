@@ -37,12 +37,12 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     cells_of(g) = [polygon(collect(cell_boundary(g, i))) for i in 1:ncells(g)]
 
     @testset "axes of a RegularGrid" begin
-        @test_broken refuses(() -> RegularGrid(sphere, -180.0:10.0:180.0, 90.0:-10.0:-90.0))
-        @test_broken refuses(() -> RegularGrid(sphere, 180.0:-10.0:-180.0, -90.0:10.0:90.0))
-        @test_broken refuses(() -> RegularGrid(4.0:-1.0:0.0, 0.0:4.0))
-        @test_broken refuses(() -> RegularGrid([0.0, 2.0, 1.0, 3.0], 0.0:4.0))
-        @test_broken refuses(() -> RegularGrid([0.0, NaN, 2.0], 0.0:4.0))
-        @test_broken refuses(() -> RegularGrid(Float64[], 0.0:4.0))
+        @test refuses(() -> RegularGrid(sphere, -180.0:10.0:180.0, 90.0:-10.0:-90.0))
+        @test refuses(() -> RegularGrid(sphere, 180.0:-10.0:-180.0, -90.0:10.0:90.0))
+        @test refuses(() -> RegularGrid(4.0:-1.0:0.0, 0.0:4.0))
+        @test refuses(() -> RegularGrid([0.0, 2.0, 1.0, 3.0], 0.0:4.0))
+        @test refuses(() -> RegularGrid([0.0, NaN, 2.0], 0.0:4.0))
+        @test refuses(() -> RegularGrid(Float64[], 0.0:4.0))
         # 380° of longitude: cells overlap, and the grid says they do not
         wide = RegularGrid(sphere, 0.0:10.0:380.0, -90.0:10.0:90.0)
         @test_broken length(cellsat(wide, lonlat(5, 5))) == 1

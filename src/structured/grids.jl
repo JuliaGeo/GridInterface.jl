@@ -100,7 +100,8 @@ GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.c
 
 One lattice face with separable axes: vertex `(a, b)` is `(x[a], y[b])` on
 the plane (`Planar()`, the default) or the unit-sphere point of longitude
-`x[a]` and latitude `y[b]` on `Spherical()`. Axes ascend. Point location is
+`x[a]` and latitude `y[b]` on `Spherical()`. Axes ascend: any other order throws an
+`ArgumentError`. Point location is
 the axis floor; block and cell extents are four reads on the plane (its
 quadtree's node extents are cheap there) and come from the block's four corners
 on a curved manifold, whatever its size. There every read of a vertex computes it, so [`has_expensive_cell_geometry`](@ref GridInterface.Geometry.has_expensive_cell_geometry)
@@ -123,7 +124,14 @@ struct RegularGrid{M<:Manifold,DX,DY}
     # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
     distinct::Bool
     RegularGrid(manifold::M, x::DX, y::DY, periodic::NTuple{2,Bool}, collapsed::NTuple{2,Bool}) where {M<:Manifold,DX,DY} =
-        new{M,DX,DY}(manifold, x, y, periodic, collapsed, _distinct(x) && _distinct(y))
+        (_check_axis(:x, x); _check_axis(:y, y); new{M,DX,DY}(manifold, x, y, periodic, collapsed, _distinct(x) && _distinct(y)))
+end
+# Point location searches an axis as a sorted vector, and a descending one turns every cell clockwise. Repeated values may stay.
+function _check_axis(name, x)
+    length(x) >= 2 || throw(ArgumentError("RegularGrid: the $name axis holds $(length(x)) cell edges, and one cell needs two"))
+    issorted(x) && !any(isnan, x) || throw(ArgumentError(
+        "RegularGrid: the $name axis must ascend, and it does not. Reverse a descending axis, and the data along it."))
+    return nothing
 end
 # The test `Corners` makes of a planar cell's sides, made once of the axis: both orders, as the ring runs both ways.
 _distinct(x) = all(k -> !_nearaxis(x[k], x[k+1]) && !_nearaxis(x[k+1], x[k]), 1:length(x)-1)
