@@ -70,18 +70,15 @@ Base.broadcastable(g::CellBasedGrid) = Ref(g)
 CellBasedGrid(points::AbstractMatrix; kw...) =
     CellBasedGrid(eltype(points) <: UnitSphericalPoint ? Spherical() : Planar(), points; kw...)
 CellBasedGrid(manifold::Manifold, points::AbstractMatrix; periodic=nothing, collapsed=nothing) =
-    CellBasedGrid(manifold, points, _seamflag(periodic, () -> _periodic(points)),
-        _seamflag(collapsed, () -> _collapsed(points)))
-function _periodic(points)
-    ni, nj = size(points)
-    return (all(b -> GridInterface._near(points[1, b], points[ni, b]), 1:nj),
-            all(a -> GridInterface._near(points[a, 1], points[a, nj]), 1:ni))
-end
-function _collapsed(points)
-    ni, nj = size(points)
-    return (all(a -> GridInterface._near(points[a, 1], points[1, 1]), 2:ni),
-            all(a -> GridInterface._near(points[a, nj], points[1, nj]), 2:ni))
-end
+    CellBasedGrid(manifold, points, _seamflag(periodic, () -> _periodic((a, b) -> points[a, b], size(points)...)),
+        _seamflag(collapsed, () -> _collapsed((a, b) -> points[a, b], size(points)...)))
+# the seams of an `ni × nj` lattice of vertices `point(a, b)`
+_periodic(point, ni, nj) =
+    (all(b -> GridInterface._near(point(1, b), point(ni, b)), 1:nj),
+     all(a -> GridInterface._near(point(a, 1), point(a, nj)), 1:ni))
+_collapsed(point, ni, nj) =
+    (all(a -> GridInterface._near(point(a, 1), point(1, 1)), 2:ni),
+     all(a -> GridInterface._near(point(a, nj), point(1, nj)), 2:ni))
 GOC.best_manifold(g::CellBasedGrid) = g.manifold
 nfaces(::CellBasedGrid) = 1
 @inline faceindex(g::CellBasedGrid, f, i, j) = _colmajor_index(g, i, j)
@@ -95,8 +92,8 @@ GridInterface.maxneighbors(::CellBasedGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 
 """
-    RegularGrid(x::AbstractVector, y::AbstractVector; periodic = nothing, collapsed = nothing)
-    RegularGrid(manifold, x, y; periodic = nothing, collapsed = nothing)
+    RegularGrid(x::AbstractVector, y::AbstractVector; kw...)
+    RegularGrid(manifold, x, y; transform = identity, inverse = inv(transform), periodic = nothing, collapsed = nothing)
 
 One lattice face with separable axes: vertex `(a, b)` is `(x[a], y[b])` on
 the plane (`Planar()`, the default) or the unit-sphere point of longitude
@@ -113,27 +110,58 @@ a curved manifold `x` is periodic when it spans 360° to within `1e-9 × 360`,
 and `y` collapses at an end reaching `±90`; a plane has neither. That
 default reads a span off by more than the tolerance as an open border; a
 provider that knows its topology should pass them.
+
+# Axes in other coordinates
+
+`transform` maps the tuple `(x[a], y[b])` to the vertex: to `(longitude, latitude)` in
+degrees on a curved manifold, to `(x, y)` on the plane. The axes can then be the metres of
+a map projection or the degrees of a rotated pole:
+
+    RegularGrid(Spherical(), x, y; transform = Proj.Transformation("EPSG:3857", "EPSG:4326"; always_xy = true))
+    RegularGrid(Spherical(), x, y; transform = f, inverse = f⁻¹)    # two plain functions
+
+Cells still have geodesic edges between their vertices.
+
+- `inverse` maps back to the axes. It defaults to `inv(transform)` where that exists. It
+  receives longitudes from -180 to 180, and returns coordinates in the range of the axes.
+  Without one every function still works, and `cellat` searches from cell to cell instead.
+- `transform` must keep the orientation: one that mirrors the plane is refused.
+- Cells must be convex.
+- Seams are detected from the transformed vertices of the border. `periodic` and
+  `collapsed` skip that.
+- The extent of a block visits every vertex on its border, so a tree query on a large grid
+  is slow. [`GridAndFaceMatrices`](@ref) makes it faster.
+- Code that reads the grid from several tasks calls `transform` and `inverse` from all of them.
+  A Proj transformation is not safe for that.
 """
-struct RegularGrid{M<:Manifold,DX,DY}
+struct RegularGrid{M<:Manifold,DX,DY,T,I}
     manifold::M
     x::DX
     y::DY
     periodic::NTuple{2,Bool}
     collapsed::NTuple{2,Bool}
+    # from axis coordinates to longitude/latitude or plane coordinates, and back; `inverse` may be `nothing`
+    transform::T
+    inverse::I
     # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
     distinct::Bool
-    RegularGrid(manifold::M, x::DX, y::DY, periodic::NTuple{2,Bool}, collapsed::NTuple{2,Bool}) where {M<:Manifold,DX,DY} =
-        new{M,DX,DY}(manifold, x, y, periodic, collapsed, _distinct(x) && _distinct(y))
+    RegularGrid(manifold::M, x::DX, y::DY, periodic::NTuple{2,Bool}, collapsed::NTuple{2,Bool},
+        transform::T=identity, inverse::I=_inverse(transform)) where {M<:Manifold,DX,DY,T,I} =
+        new{M,DX,DY,T,I}(manifold, x, y, periodic, collapsed, transform, inverse,
+            transform === identity && _distinct(x) && _distinct(y))
 end
 # The test `Corners` makes of a planar cell's sides, made once of the axis: both orders, as the ring runs both ways.
 _distinct(x) = all(k -> !_nearaxis(x[k], x[k+1]) && !_nearaxis(x[k+1], x[k]), 1:length(x)-1)
 _nearaxis(a, b) = GridInterface.Geometry._nearcoord(Float64(a), Float64(b))
 Base.broadcastable(g::RegularGrid) = Ref(g)
 RegularGrid(x, y; kw...) = RegularGrid(Planar(), x, y; kw...)
-RegularGrid(manifold::Manifold, x, y; periodic=nothing, collapsed=nothing) =
-    RegularGrid(manifold, x, y,
+function RegularGrid(manifold::Manifold, x, y; transform=identity, inverse=_inverse(transform), periodic=nothing, collapsed=nothing)
+    transform === identity || return _transformedgrid(manifold, x, y, transform, inverse, periodic, collapsed)
+    inverse === identity || throw(ArgumentError("`inverse` is the inverse of `transform`, and no `transform` is given"))
+    return RegularGrid(manifold, x, y,
         _seamflag(periodic, () -> (_spansperiod(x, _axisperiod(manifold)[1]), _spansperiod(y, _axisperiod(manifold)[2]))),
         _seamflag(collapsed, () -> (iscurved(manifold) && first(y) <= -90, iscurved(manifold) && last(y) >= 90)))
+end
 # a lon axis spanning its period closes on itself
 _spansperiod(x, period) = period !== nothing && abs((last(x) - first(x)) - period) <= 1e-9 * period
 GOC.best_manifold(g::RegularGrid) = g.manifold
@@ -141,7 +169,8 @@ nfaces(::RegularGrid) = 1
 @inline faceindex(g::RegularGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::RegularGrid, k) = _colmajor_cell(g, k)
 facesize(g::RegularGrid, f) = (length(g.x) - 1, length(g.y) - 1)
-Base.@propagate_inbounds facevertex(g::RegularGrid, f, a, b) = _vertex(g.manifold, g.x[a], g.y[b])
+Base.@propagate_inbounds facevertex(g::RegularGrid, f, a, b) =
+    ((x, y) = g.transform((g.x[a], g.y[b])); _vertex(g.manifold, x, y))
 _vertex(::Planar, x, y) = (x, y)
 _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
 @inline facecross(g::RegularGrid, f, i, j, s) =
@@ -149,22 +178,33 @@ _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
 facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
 GridInterface.maxneighbors(::RegularGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
-has_faceaxes(::RegularGrid, f) = true
+has_faceaxes(g::RegularGrid, f) = g.inverse !== nothing
 faceaxes(g::RegularGrid, f) = (g.x, g.y)
-facecoords(g::RegularGrid, f, p) = iscurved(g.manifold) ? GeographicFromUnitSphere()(p) :
-    (Float64(GI.x(p)), Float64(GI.y(p)))
+function facecoords(g::RegularGrid, f, p)
+    xy = iscurved(g.manifold) ? GeographicFromUnitSphere()(p) : (Float64(GI.x(p)), Float64(GI.y(p)))
+    return _istransformed(g) ? _axiscoords(g, xy) : xy
+end
 # longitude is periodic whatever the grid's span
 _axisperiod(m) = iscurved(m) ? (360.0, nothing) : (nothing, nothing)
-faceperiod(g::RegularGrid, f) = _axisperiod(g.manifold)
-# a spherical lon/lat grid spanning 360° × 180° covers the sphere
-GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
-    last(g.x) - first(g.x) >= 360 && first(g.y) <= -90 && last(g.y) >= 90
-# A block of a planar axis pair is four reads. This is the hook, so a wrapper sees that the grid answers it itself.
-blockextent(g::RegularGrid{Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
-    Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
-# On a curved manifold a block is a longitude/latitude rectangle: its cap comes from its four corners.
-blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
-    iscurved(g.manifold) ? _lonlat_blockextent(g, g, f, ir, jr) : structured_blockextent(g, f, ir, jr)
+# a transformed axis repeats where it closes on itself
+faceperiod(g::RegularGrid, f) = _istransformed(g) ?
+    (_closedspan(g.x, g.periodic[1]), _closedspan(g.y, g.periodic[2])) : _axisperiod(g.manifold)
+_closedspan(x, periodic) = periodic ? Float64(last(x) - first(x)) : nothing
+# A spherical lon/lat grid spanning 360° × 180° covers the sphere. So does a transformed one that leaves
+# no border: it closes on itself from one pole row to the other.
+GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) && (_istransformed(g) ?
+    g.periodic[1] && all(g.collapsed) :
+    last(g.x) - first(g.x) >= 360 && first(g.y) <= -90 && last(g.y) >= 90)
+# This is the hook, so a wrapper sees that the grid answers it itself.
+blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) = _regular_blockextent(g, g, f, ir, jr)
+# The extent of a block of `g`, whose vertices are read through `facevertex(v, ...)`. A block of a planar
+# axis pair is four reads. On a curved manifold it is a longitude/latitude rectangle: its cap comes from
+# its four corners. A transform can put the block's farthest vertex anywhere on its border.
+@inline function _regular_blockextent(g::RegularGrid, v, f, ir, jr)
+    _istransformed(g) && return _transformed_blockextent(g.manifold, v, f, ir, jr)
+    iscurved(g.manifold) && return _lonlat_blockextent(g, v, f, ir, jr)
+    return Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))
+end
 # The cap of the lon/lat rectangle of `g`, whose corners are read through `facevertex(v, ...)`.
 #
 # Narrower than 180°: the mean of the corners lies on the rectangle's middle meridian. Along a parallel
@@ -202,6 +242,7 @@ end
 # cell on top of that exceeds the rounding of the polygon test for cells of more than 1e-6 square degrees
 # below 89° of latitude, for unit points and axes in Float64.
 @inline function _isdeepinside(g::RegularGrid, f, i, j, xy, p::UnitSphericalPoint{Float64})
+    _istransformed(g) && return false
     (iscurved(g.manifold) && float(eltype(g.x)) === Float64 === float(eltype(g.y))) || return false
     abs(p[1]^2 + p[2]^2 + p[3]^2 - 1) <= 1e-14 || return false
     west, east = Float64(g.x[i]), Float64(g.x[i+1])
@@ -213,12 +254,13 @@ end
     return west + 1e-3w <= lon <= east - 1e-3w && south + bulge + 1e-3h <= xy[2] <= north - bulge - 1e-3h
 end
 # A planar cell with distinct axis values has four sides: the ring needs no test of them.
+# `distinct` is false under a transform.
 @inline function _corners(g::RegularGrid{Planar}, f, i, j)
     c = _lattice_corners(g, f, i, j)
     return g.distinct ? Corners{eltype(c)}(c, (1, 2, 3, 4), 4) : Corners(c)
 end
-# On a curved manifold every vertex is computed from its longitude and latitude.
-GridInterface.has_expensive_cell_geometry(g::RegularGrid) = iscurved(g.manifold)
+# On a curved manifold every vertex is computed from its longitude and latitude, and a transform computes it anywhere.
+GridInterface.has_expensive_cell_geometry(g::RegularGrid) = iscurved(g.manifold) || _istransformed(g)
 
 """
     ExplicitPolygonGrid(manifold, polygons::AbstractMatrix)

@@ -52,6 +52,7 @@ function Base.show(io::IO, ::MIME"text/plain", g::RegularGrid)
     show_ends(io, g.x)
     print(io, "\n  y: ")
     show_ends(io, g.y)
+    g.transform === identity || print(io, "\n  transform: ", summary(g.transform))
 end
 Base.show(io::IO, ::MIME"text/plain", g::ExplicitPolygonGrid) =
     (show_header(io, g); print(io, "\n  cellshape: GeneralCells()"))

@@ -1,26 +1,28 @@
 """
-    gridify(A::AbstractDimArray; manifold = Spherical())
-    gridify(dims::Tuple; manifold = Spherical())
+    gridify(A::AbstractDimArray; manifold = Spherical(), transform = identity)
+    gridify(dims::Tuple; manifold = Spherical(), transform = identity)
 
 The grid of the cells of a two-dimensional array over an `X` and a `Y`
 dimension, in either order. Cell index `i` is the cell of `A[i]`, whatever the
 order of the dimensions and the direction of the lookups. No array value is read.
 
 On `Spherical` the lookups are longitude and latitude in degrees. Pass
-`manifold = Planar()` for plane coordinates.
+`manifold = Planar()` for plane coordinates. For lookups in another CRS, pass the
+`transform` from it to longitude and latitude, and its `inverse` if it has no `inv`, as for
+[`RegularGrid`](@ref GridInterface.Structured.RegularGrid). A CRS the array carries is not read.
 
 Interval lookups give their own bounds. Evenly spaced points give cells one step
 wide, centred on the points. On the sphere latitude edges stop at ±90. A lookup
 that does not determine its cells throws an `ArgumentError`.
 """
-GridInterface.gridify(A::DD.AbstractDimArray; manifold::Union{Planar,Spherical}=Spherical()) =
-    _grid(manifold, DD.dims(A))
-GridInterface.gridify(dims::Tuple{DD.Dimension,Vararg{DD.Dimension}}; manifold::Union{Planar,Spherical}=Spherical()) =
-    _grid(manifold, dims)
+GridInterface.gridify(A::DD.AbstractDimArray; manifold::Union{Planar,Spherical}=Spherical(), kw...) =
+    _grid(manifold, DD.dims(A); kw...)
+GridInterface.gridify(dims::Tuple{DD.Dimension,Vararg{DD.Dimension}}; manifold::Union{Planar,Spherical}=Spherical(), kw...) =
+    _grid(manifold, dims; kw...)
 
 _unsupported(msg) = throw(ArgumentError("`gridify`: " * msg))
 
-function _grid(manifold, dims)
+function _grid(manifold, dims; transform=identity, kw...)
     names = join(DD.name.(dims), ", ")
     length(dims) == 2 || _unsupported("a grid needs exactly one X and one Y dimension, got ($names). " *
         "Take a two-dimensional slice, or pass only the X and Y dimensions.")
@@ -30,10 +32,12 @@ function _grid(manifold, dims)
     # a tuple of dimensions may hold bare vectors and unresolved lookup traits
     formatted = DD.format(dims)
     xdim, ydim = xfirst ? formatted : reverse(formatted)
-    x, xrev, xtol = _edges(manifold, xdim)
-    y, yrev, ytol = _edges(manifold, ydim)
-    _fit!(manifold, x, xtol, y, ytol, DD.lookup(ydim))
-    return DimensionalGrid(RegularGrid(manifold, x, y), xfirst, xrev, yrev)
+    # the lookups of a transformed grid are plane coordinates, whatever they map to
+    chart = transform === identity ? manifold : Planar()
+    x, xrev, xtol = _edges(chart, xdim)
+    y, yrev, ytol = _edges(chart, ydim)
+    _fit!(chart, x, xtol, y, ytol, DD.lookup(ydim))
+    return DimensionalGrid(RegularGrid(manifold, x, y; transform, kw...), xfirst, xrev, yrev)
 end
 
 # The ascending cell edges of a dimension, whether its lookup descends, and the
@@ -47,7 +51,8 @@ function _edges(manifold, dim)
     # stand, but only the CRS says whether they are longitude and latitude.
     lookup isa Union{Sampled,Cyclic} || manifold isa Planar || _unsupported(
         "the $name lookup is a `$(nameof(typeof(lookup)))`, which may carry a CRS, and GridInterface reads no CRS. " *
-        "Pass `manifold = Planar()` to use its values as plane coordinates, or " *
+        "Pass `manifold = Planar()` to use its values as plane coordinates, " *
+        "pass the `transform` from its CRS to longitude and latitude, or " *
         "replace it by a `Sampled` lookup in degrees of longitude or latitude.")
     eltype(lookup) <: Real || _unsupported("the $name lookup holds `$(eltype(lookup))`, not real numbers.")
     isempty(lookup) && _unsupported("the $name dimension is empty.")

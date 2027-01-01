@@ -34,6 +34,7 @@ Structured
 | what you have | grid |
 |---|---|
 | a vector of x or longitude cell edges, and one of y or latitude cell edges | [`RegularGrid`](@ref) |
+| the same in the coordinates of a map projection | [`RegularGrid`](@ref) with a `transform` |
 | a matrix with the corner points of the cells | [`CellBasedGrid`](@ref) |
 | a matrix of polygons | [`ExplicitPolygonGrid`](@ref) |
 
@@ -63,6 +64,27 @@ The colour shows the index of each cell:
 using GLMakie, GeoMakie
 poly(lonlat; color = 1:ncells(lonlat), strokewidth = 1)
 ```
+
+The edges can also be coordinates of a map projection. Pass the function that takes them to
+longitude and latitude as `transform`, and the function that leads back as `inverse`. These
+are the 8 by 8 web Mercator tiles of zoom level 3, with edges in metres:
+
+```@example structured
+R = 6378137.0    # radius of the web Mercator sphere, in metres
+tolonlat((x, y)) = (rad2deg(x / R), 90 - 2atand(exp(-y / R)))
+tometres((lon, lat)) = (R * deg2rad(lon), R * log(tand(45 + lat / 2)))
+
+edges = range(-π * R, π * R, length = 9)
+tiles = RegularGrid(GO.Spherical(), edges, edges; transform = tolonlat, inverse = tometres)
+cellat(tiles, GO.UnitSphereFromGeographic()((13.4, 52.5)))    # the tile of Berlin
+```
+
+```@example structured
+poly(tiles; color = 1:ncells(tiles), strokewidth = 1, axis = (; type = GlobeAxis))
+```
+
+A transformation from Proj or CoordinateTransformations knows its inverse, so there
+`transform` is enough.
 
 Both `RegularGrid` and `CellBasedGrid` look at the coordinates to see whether the last
 column of cells meets the first, as on a global grid, and whether a row ends in a pole.
