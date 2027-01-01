@@ -565,12 +565,7 @@ include("cell_reads.jl")
 include("streaming_extents.jl")
 include("defaults_and_errors.jl")
 include("dimensionaldata.jl")
-# An environment resolved without the plotting packages skips their tests.
-if all(!isnothing ∘ Base.find_package, ("Makie", "RecipesBase"))
-    include("plotting.jl")
-else
-    @info "Makie or RecipesBase is not installed: skipping the plotting tests"
-end
+include("plotting.jl")
 include("show.jl")
 include("integer_edges.jl")
 
