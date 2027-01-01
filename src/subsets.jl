@@ -55,7 +55,7 @@ parentindices(s::Subset) = s.cells   # the generic, for provider subsets, is in 
 gridrelation(::Subset) = ParentGrid()
 GOC.best_manifold(s::Subset) = best_manifold(s.parent)
 for f in (:cellshape, :tessellation, :has_analytic_location,
-          :has_analytic_neighbors, :cellidtypes, :edgekind, :has_expensive_cell_geometry)
+          :has_analytic_neighbors, :cellidtypes, :edgekind, :has_expensive_cell_geometry, :conformity)
     @eval $f(s::Subset) = $f(s.parent)
 end
 # one method per core hint as well, so these beat the core's `(Any, Balanced)` forms

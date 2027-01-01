@@ -22,6 +22,7 @@ import ..Trees: Balanced, ForQueries, ForSweeps, LeafHint, MaskedCursor, _defaul
 import ..Location: cellat, has_analytic_location
 import ..Neighbors: Connectivity, Vertex, border, halo, interior, maxneighbors, maxring, neighbors,
     has_analytic_neighbors, ring, winding
+import ..Vertices: conformity
 
 include("../subsets.jl")
 

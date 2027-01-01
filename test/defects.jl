@@ -144,8 +144,8 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     @testset "subsets, tiles and wrappers" begin
         hanging = HangingVertices(unit)
         @test conformity(hanging) isa NonConforming
-        @test_broken conformity(subset(hanging, 1:4)) isa NonConforming
-        @test_broken refuses(() -> dual(subset(hanging, 1:4)))
+        @test conformity(subset(hanging, 1:4)) isa NonConforming
+        @test refuses(() -> dual(subset(hanging, 1:4)))
         # a tile of an array stored from north to south is not in lattice order
         array = DD.DimArray(zeros(4, 4), (DD.X(0.0:3.0), DD.Y(3.0:-1.0:0.0)))
         tile = Structured.TileIndices(gridify(array; manifold=plane), 1, 1:2, 1:2)
