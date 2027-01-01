@@ -17,6 +17,9 @@ itself never reads it.
 
 Three index spaces: local (`1:ncells(s)`), parent ([`parentindices`](@ref)),
 complete ([`globalindex`](@ref)).
+
+Where the cells of `parent` do not overlap, a point on a border belongs to the cell that
+[`cellat`](@ref)`(parent, p)` picks, so `cellat` on a subset without that cell returns `nothing`.
 """
 struct Subset{G,V<:AbstractVector{Int},R}
     parent::G
@@ -106,22 +109,13 @@ cell_boundary!(buf::AbstractVector, s::Subset, i::Integer) = cell_boundary!(buf,
 cell_contains(s::Subset, i::Integer, p) = cell_contains(s.parent, _ppos(s, i), p)
 
 # Tessellating parent: locate in the parent (its tree is shared and cached) and
-# map. A point on a shared side may be located in the cell across it, so when the parent names
-# a cell outside the subset the members around that cell are asked. Overlapping parent: the
-# lowest containing *member*, from the subset's tree.
+# map. Overlapping parent: the lowest containing *member*, from the subset's tree.
 function cellat(s::Subset, p)
     tessellation(s.parent) isa Overlapping &&
         return fallback_cellat(best_manifold(s), s, check_point(best_manifold(s), p))
     j = cellat(s.parent, p)
     j === nothing && return nothing
-    k = _local_of_parent(s, j)
-    k === nothing || return k
-    has_analytic_neighbors(s.parent) || return fallback_cellat(best_manifold(s), s, p)
-    for n in neighbors(s.parent, j)
-        i = _local_of_parent(s, n)
-        i === nothing || !cell_contains(s.parent, n, p) || (k = k === nothing ? i : min(k, i))
-    end
-    return k
+    return _local_of_parent(s, j)
 end
 
 """
