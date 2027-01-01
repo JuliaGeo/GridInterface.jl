@@ -142,9 +142,10 @@ function _axisfloor(xs, v, period)
     n = length(xs)
     n < 2 && return nothing
     lo = first(xs)
-    period === nothing || (v = lo + mod(v - lo, period))
+    # a value already on the axis stays as it is: the shift rounds
+    period === nothing || lo <= v <= last(xs) || (v = lo + mod(v - lo, period))
     (lo <= v <= last(xs)) || return nothing
-    return min(searchsortedlast(xs, v), n - 1)
+    return clamp(searchsortedlast(xs, v), 1, n - 1)     # -0.0 sorts before 0.0
 end
 
 """

@@ -57,6 +57,17 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         @test ncells(RegularGrid(0.0:400.0:800.0, 0.0:4.0)) == 8            # a plane has no such limit
     end
 
+    @testset "a longitude on the axis is not shifted" begin
+        x = collect(range(-180.0, 180.0; length=4321))
+        for k in 2:10:4320, v in (prevfloat(x[k]), x[k], nextfloat(x[k]))
+            @test Structured._axisfloor(x, v, 360.0) == Structured._axisfloor(x, v, nothing)
+        end
+        @test Structured._axisfloor([0.0, 90.0, 180.0, 270.0, 360.0], -45.0, 360.0) == 4
+        for x in (0.0:4, collect(0.0:4))
+            @test cellat(RegularGrid(x, x), (-0.0, -0.0)) == 1
+        end
+    end
+
     @testset "lon/lat boxes on the sphere" begin
         band = Extents.Extent(X=(-180.0, 180.0), Y=(-60.0, 60.0))
         @test query(globe, CentroidIn(band)) == 109:540
