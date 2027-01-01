@@ -214,7 +214,7 @@ end
     Ext = Base.get_extension(GridInterface, :GridInterfaceGeometryOpsExt)
     rng = GridInterfaceConformance.Random.Xoshiro(7)
     star(n, radius) = (ring = [(r = radius * (0.2 + 0.8rand(rng)); (r * cospi(2k / n), r * sinpi(2k / n))) for k in 1:n]; push!(ring, ring[1]))
-    strictly(geom) = (p = Ext._point_on_surface(geom); cell_contains(general(geom), 1, p) && !any(r -> Ext._on_ring_planar(Ext._unclosed(GOC.Planar(), GI.getpoint(r)), p), GI.getring(geom)))
+    strictly(geom) = (p = GO.point_on_surface(geom); cell_contains(general(geom), 1, p) && !any(r -> Ext._on_ring_planar(Ext._unclosed(GOC.Planar(), GI.getpoint(r)), p), GI.getring(geom)))
     @test all(k -> strictly(GI.Polygon(isodd(k) ? [star(rand(rng, 5:40), 1.0)] : [star(rand(rng, 5:40), 1.0), star(7, 0.1)])), 1:500)
 end
 
