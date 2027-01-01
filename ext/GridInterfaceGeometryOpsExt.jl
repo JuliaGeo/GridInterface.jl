@@ -24,7 +24,7 @@ module GridInterfaceGeometryOpsExt
 
 import GridInterface
 using GridInterface: ncells, cellshape, cell_boundary, cell_geometry, cell_extent, cell_corners,
-    cell_centroid, treeify, ForQueries, SingleRing, ConvexCells, GeneralCells, Edge, Vertex, Connectivity,
+    cell_centroid, tessellation, treeify, ForQueries, SingleRing, ConvexCells, GeneralCells, Edge, Vertex, Connectivity,
     check_point, check_extent, check_ring
 const STI = GridInterface.STI
 import GeometryOps as GO
@@ -57,11 +57,15 @@ import GeoInterface as GI
 _cellpoints(grid, i) = check_ring(GOC.best_manifold(grid), _cellpoints(cellshape(grid), grid, i))
 _cellpoints(::SingleRing, grid, i) = cell_boundary(grid, i)
 _cellpoints(::GridInterface.CellShape, grid, i) = collect(GI.getpoint(cell_geometry(grid, i)))
+# The points of a polygon or multipolygon as checked coordinate tuples, without a copy.
+# GeoInterface's iterator may allow one pass only, so each pass asks for its own.
+_eachpoint(m, geom) = (_c(m, check_point(m, p)) for p in GI.getpoint(geom))
 
 const CAP_SLACK = 1.0001
 _full_cap() = SphericalCap(UnitSphericalPoint(0.0, 0.0, 1.0), Float64(π))
 
-function points_cap(pts)
+# `again` is the second pass over the same points.
+function points_cap(pts, again=pts)
     s = (0.0, 0.0, 0.0)
     for p in pts
         s = _add(s, _v(p))
@@ -70,7 +74,7 @@ function points_cap(pts)
     (ns > 0 && isfinite(ns)) || return _full_cap()
     c = _usp(_scale(s, inv(ns)))
     r = 0.0
-    for p in pts
+    for p in again
         r = max(r, spherical_distance(c, _usp(_v(p))))
     end
     r = nextfloat(r * CAP_SLACK)
@@ -96,7 +100,10 @@ function _planar_extent(::GridInterface.CellShape, grid, i)
     pts = GridInterface.iscurved(GOC.best_manifold(grid)) ? _cellpoints(grid, i) : GI.getpoint(cell_geometry(grid, i))
     return points_box(pts)
 end
-GridInterface.fallback_extent(::Spherical, grid, i) = points_cap(_cellpoints(grid, i))
+GridInterface.fallback_extent(m::Spherical, grid, i) = _spherical_extent(cellshape(grid), m, grid, i)
+_spherical_extent(::SingleRing, m, grid, i) = points_cap(_cellpoints(grid, i))
+_spherical_extent(::GridInterface.CellShape, m, grid, i) = _geometry_cap(m, cell_geometry(grid, i))
+_geometry_cap(m, geom) = points_cap(_eachpoint(m, geom), _eachpoint(m, geom))
 
 # The area centroid when it lies in the cell; otherwise (holes, multipolygons,
 # strongly concave rings) a point on the surface: the midpoint of the widest
@@ -110,31 +117,78 @@ function GridInterface.fallback_centroid(m::Planar, grid, i)
     return _point_on_surface(g)
 end
 
+# As JTS `InteriorPointArea` does, the line runs halfway between the two vertex heights around
+# the middle of the envelope, so it meets no vertex. The rings are read in place.
 function _point_on_surface(g)
-    poly = g
-    if GI.trait(g) isa GI.MultiPolygonTrait
-        polys = collect(GI.getgeom(g))
-        poly = polys[argmax([abs(GO.area(GO.Planar(), q)) for q in polys])]
+    GI.trait(g) isa GI.MultiPolygonTrait || return _interior_point(g)
+    best = GI.getgeom(g, 1)
+    area = abs(GO.area(Planar(), best))
+    for k in 2:GI.ngeom(g)
+        part = GI.getgeom(g, k)
+        a = abs(GO.area(Planar(), part))
+        a > area && ((best, area) = (part, a))
     end
-    rings = [collect(GI.getpoint(r)) for r in GI.getring(poly)]
-    ys = sort!(unique!([_xy(p)[2] for p in rings[1]]))
-    k = argmax(diff(ys))
-    y = (ys[k] + ys[k+1]) / 2
-    xs = Float64[]
-    for r in rings, j in 1:length(r)
-        (x1, y1) = _xy(r[j]); (x2, y2) = _xy(r[mod1(j + 1, length(r))])
-        (y1 > y) != (y2 > y) && push!(xs, x1 + (y - y1) * (x2 - x1) / (y2 - y1))
-    end
-    sort!(xs)
-    best = 1
-    for j in 1:2:length(xs)-1
-        xs[j+1] - xs[j] > xs[best+1] - xs[best] && (best = j)
-    end
-    return ((xs[best] + xs[best+1]) / 2, y)
+    return _interior_point(best)
 end
-function GridInterface.fallback_centroid(::Spherical, grid, i)
+function _interior_point(poly)
+    y = _scanline(poly)
+    best = _xy(GI.getpoint(GI.getexterior(poly), 1))      # a flat polygon has no interior
+    width = 0.0
+    for r in GI.getring(poly)
+        ring = _RingView(Planar(), r)
+        for k in 1:length(ring)
+            x = _crossing(ring, k, y)
+            isnan(x) && continue
+            upto, next = _crossings_about(poly, y, x)
+            # an odd number of crossings up to x: the span that starts there is inside
+            if isodd(upto) && next - x > width
+                width = next - x
+                best = ((x + next) / 2, y)
+            end
+        end
+    end
+    return best
+end
+function _scanline(poly)
+    ring = _RingView(Planar(), GI.getexterior(poly))
+    low, high = Inf, -Inf
+    for k in 1:length(ring)
+        y = ring[k][2]
+        low = min(low, y); high = max(high, y)
+    end
+    middle = (low + high) / 2
+    for r in GI.getring(poly)
+        ring = _RingView(Planar(), r)
+        for k in 1:length(ring)
+            y = ring[k][2]
+            y <= middle ? (low = max(low, y)) : (high = min(high, y))
+        end
+    end
+    return (low + high) / 2
+end
+# where edge k of the ring crosses height y, or NaN
+@inline function _crossing(ring, k, y)
+    (x1, y1) = ring[k]; (x2, y2) = ring[k == length(ring) ? 1 : k + 1]
+    return (y1 > y) != (y2 > y) ? x1 + (y - y1) * (x2 - x1) / (y2 - y1) : NaN
+end
+# how many edges cross height y at or left of x, and the first crossing right of it
+function _crossings_about(poly, y, x)
+    upto = 0; next = Inf
+    for r in GI.getring(poly)
+        ring = _RingView(Planar(), r)
+        for k in 1:length(ring)
+            c = _crossing(ring, k, y)
+            c <= x ? (upto += 1) : c > x && (next = min(next, c))
+        end
+    end
+    return upto, next
+end
+GridInterface.fallback_centroid(m::Spherical, grid, i) = _spherical_centroid(cellshape(grid), m, grid, i)
+_spherical_centroid(::SingleRing, m, grid, i) = _mean_direction(_cellpoints(grid, i))
+_spherical_centroid(::GridInterface.CellShape, m, grid, i) = _mean_direction(_eachpoint(m, cell_geometry(grid, i)))
+function _mean_direction(pts)
     s = (0.0, 0.0, 0.0)
-    for p in _cellpoints(grid, i)
+    for p in pts
         s = _add(s, _v(p))
     end
     return _usp(_normalize(s))
@@ -183,9 +237,9 @@ function _on_ring_planar(ring, q; tol=1e-12)
     return false
 end
 
-# spherical: convex ring by half-spaces; otherwise the winding angle about p,
-# which is +2π for a point inside a counter-clockwise ring and 0 or -2π (the
-# antipodal side) outside, so only the sign-aware test is correct.
+# spherical: convex ring by half-spaces; otherwise the winding angle about p. It is +2π
+# when p alone lies left of the ring, -2π when only p's antipode does, and 0 when both or
+# neither do.
 function _in_convex_sphere(ring, p; tol=1e-12)
     n = length(ring)
     for k in 1:n
@@ -195,16 +249,58 @@ function _in_convex_sphere(ring, p; tol=1e-12)
     end
     return true
 end
-function _winding_sphere(ring, p; tol=1e-12)
+# Whether p lies left of the ring: the test for a ring known to be counter-clockwise, which
+# is what `cell_boundary` promises.
+function _winding_sphere(ring, p)
+    on, total, _ = _winding_angle(ring, p)
+    return on || total > π
+end
+# Whether p lies in the region a stored ring encloses, whichever way the ring runs. A ring
+# bounds two regions and encloses the smaller one, as GeometryOps reads it for areas and
+# extents. A ring that halves the sphere encloses its left.
+function _enclosed_sphere(ring, p)
+    on, total, near = _winding_angle(ring, p)
+    on && return true
+    abs(total) > π || return false
+    near > 0 && return true             # the ring lies in the hemisphere about p, and so does p's side of it
+    area = _fan_area(ring, p)           # p's side: `area` when on the left, `-area` when on the right
+    return total > 0 ? area <= 2π + HALF_TOL : area > -2π + HALF_TOL
+end
+const HALF_TOL = 1e-9
+# Whether p is on the ring, the winding angle about p, and the least cosine from p to a vertex.
+function _winding_angle(ring, p; tol=1e-12)
     n = length(ring)
-    total = 0.0
+    total = 0.0; near = 1.0
     for k in 1:n
         a = _v(ring[k]); b = _v(ring[mod1(k + 1, n)])
-        _on_arc(a, b, p, tol) && return true
-        _dot(a, p) >= 1 - 1e-15 && return true
-        total += atan(_dot(p, _cross(a, b)), _dot(a, b) - _dot(a, p) * _dot(b, p))
+        ap = _dot(a, p)
+        (_on_arc(a, b, p, tol) || ap >= 1 - 1e-15) && return true, total, near
+        near = min(near, ap)
+        total += atan(_dot(p, _cross(a, b)), _dot(a, b) - ap * _dot(b, p))
     end
-    return total > π
+    return false, total, near
+end
+# The signed areas of the triangles (c, a, b) over the ring's edges, summed: the area left of
+# the ring, less 4π when the antipode of c lies there.
+function _fan_area(ring, c)
+    n = length(ring)
+    area = 0.0
+    for k in 1:n
+        a = _v(ring[k]); b = _v(ring[mod1(k + 1, n)])
+        area += 2 * atan(_dot(c, _cross(_sub(a, c), _sub(b, c))), 1 + _dot(a, b) + _dot(b, c) + _dot(c, a))
+    end
+    return area
+end
+# Whether the ring runs clockwise about the region it encloses.
+function _isclockwise_sphere(ring)
+    length(ring) >= 3 || return false
+    s = (0.0, 0.0, 0.0)
+    for p in ring
+        s = _add(s, p)
+    end
+    # a ring about a great circle has no mean: its first edge's pole serves
+    c = _norm(s) > 1e-6 * length(ring) ? s : _cross(ring[1], ring[2])
+    return mod(_fan_area(ring, _normalize(c)), 4π) > 2π + HALF_TOL
 end
 @inline function _on_arc(a, b, p, tol)
     nab = _cross(a, b)
@@ -219,14 +315,14 @@ GridInterface.fallback_ring_contains(::Spherical, ring, p) = _winding_sphere(rin
 function GridInterface.fallback_contains(::Planar, grid, i, p)
     q = _xy(p)
     cellshape(grid) isa SingleRing && return _in_ring_planar(cell_boundary(grid, i), q)
-    return _in_polys(Planar(), _polys(Planar(), cell_geometry(grid, i)), q)
+    return _in_geometry(Planar(), cell_geometry(grid, i), q)
 end
 function GridInterface.fallback_contains(m::Spherical, grid, i, p)
     q = _v(p)
     sh = cellshape(grid)
     sh isa ConvexCells && return _in_convex_sphere(check_ring(m, cell_boundary(grid, i)), q)
     sh isa SingleRing && return _winding_sphere(check_ring(m, cell_boundary(grid, i)), q)
-    return _in_polys(m, _polys(m, cell_geometry(grid, i)), q)
+    return _in_geometry(m, cell_geometry(grid, i), q)
 end
 
 # --- polygons as coordinate rings (the predicate kernel) ---------------------
@@ -249,13 +345,25 @@ function _polys(m, g)
     t = GI.trait(g)
     t isa GI.MultiPolygonTrait && return [_poly(m, p) for p in GI.getgeom(g)]
     t isa GI.PolygonTrait && return [_poly(m, g)]
-    throw(ArgumentError("expected a polygon or multipolygon, got $(typeof(t))"))
+    _throw_not_polygonal(t)
 end
-_poly(m, p) = [_unclosed(m, GI.getpoint(r)) for r in GI.getring(p)]
+@noinline _throw_not_polygonal(t) =
+    throw(ArgumentError("expected a polygon or multipolygon, got $(typeof(t))"))
+_poly(m, p) = [_stored_ring(m, r, k > 1) for (k, r) in enumerate(GI.getring(p))]
+# A stored ring, copied, with the region it encloses on its left.
+function _stored_ring(m, ring, ishole)
+    r = _unclosed(m, GI.getpoint(ring))
+    _windingcounts(m, ishole) || !_isclockwise_sphere(r) || reverse!(r)
+    return r
+end
+# Whether a stored ring's region is the one on its left rather than the one it encloses. The
+# planar test does not read the winding. `Spherical(; oriented=true)` declares it for exteriors.
+_windingcounts(::Planar, ishole) = true
+_windingcounts(m::Spherical, ishole) = m.oriented && !ishole
 _cellpolys(m, grid, i) = cellshape(grid) isa SingleRing ?
     [[_unclosed(m, cell_boundary(grid, i))]] : _polys(m, cell_geometry(grid, i))
 
-# closed containment in one ring
+# closed containment in one ring, its region on the left
 _in_ring(::Planar, r, q) = _in_ring_planar(r, q)
 _in_ring(::Spherical, r, q) = _winding_sphere(r, q)
 _on_ring(::Planar, r, q) = _on_ring_planar(r, q)
@@ -274,6 +382,43 @@ function _in_polys(m, polys, q)
         return true
     end
     return false
+end
+# The same test on a polygon or multipolygon as it is stored: its rings are read in place.
+function _in_geometry(m, g, q)
+    t = GI.trait(g)
+    t isa GI.PolygonTrait && return _in_polygon(m, g, q)
+    t isa GI.MultiPolygonTrait || _throw_not_polygonal(t)
+    for p in GI.getgeom(g)
+        _in_polygon(m, p, q) && return true
+    end
+    return false
+end
+_in_stored_ring(m, r, q, ishole) = _windingcounts(m, ishole) ? _in_ring(m, r, q) : _enclosed_sphere(r, q)
+function _in_polygon(m, p, q)
+    _in_stored_ring(m, _RingView(m, GI.getexterior(p)), q, false) || return false
+    for h in GI.gethole(p)
+        r = _RingView(m, h)
+        _in_stored_ring(m, r, q, true) && !_on_ring(m, r, q) && return false
+    end
+    return true
+end
+# A stored ring as `_unclosed` returns it, without the copy: unclosed, its points checked
+# coordinate tuples of the manifold.
+struct _RingView{M,R}
+    manifold::M
+    ring::R
+    n::Int
+end
+function _RingView(m, ring)
+    n = GI.npoint(ring)
+    r = _RingView(m, ring, n)
+    return n > 1 && r[1] == r[n] ? _RingView(m, ring, n - 1) : r
+end
+Base.length(r::_RingView) = r.n
+@inline function Base.getindex(r::_RingView, k::Int)
+    p = GI.getpoint(r.ring, k)
+    GridInterface.iscurved(r.manifold) && check_point(r.manifold, p)
+    return _c(r.manifold, p)
 end
 _on_polys(m, polys, q) = any(poly -> any(r -> _on_ring(m, r, q), poly), polys)
 _strictly_in_polys(m, polys, q) = _in_polys(m, polys, q) && !_on_polys(m, polys, q)
@@ -660,7 +805,11 @@ _mid(::Planar, a, b) = ((_xy(a)[1] + _xy(b)[1]) / 2, (_xy(a)[2] + _xy(b)[2]) / 2
 _mid(::Spherical, a, b) = _normalize(_add(_v(a), _v(b)))
 
 GridInterface.fallback_neighbors(m::Manifold, grid, i, conn::Connectivity) =
-    _neighbors_in(m, grid, _query_tree(grid), i, conn, cellshape(grid))
+    _neighbors_in(m, grid, _query_tree(grid), i, conn, _neighborshape(tessellation(grid), grid))
+# Cells that overlap may share no boundary point, so an overlapping grid of any shape takes
+# the touching test.
+_neighborshape(::GridInterface.Tessellation, grid) = cellshape(grid)
+_neighborshape(::GridInterface.Overlapping, grid) = GeneralCells()
 
 function _neighbors_in(m, grid, tree, i, conn, ::SingleRing)
     ra = check_ring(m, cell_boundary(grid, i))
@@ -758,7 +907,7 @@ function _shared_mid(m, rb, par, n, rj, tol)
     hi < lo && (hi += n)
     return mod((lo + hi) / 2, n)
 end
-# general cells: "touching" (shared boundary or overlapping area); unordered
+# general cells, and any overlapping grid: "touching" (shared boundary or overlapping area); unordered
 function _neighbors_in(m, grid, tree, i, conn, ::GridInterface.CellShape)
     A = _cellpolys(m, grid, i)
     ext = cell_extent(grid, i)

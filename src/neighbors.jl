@@ -87,7 +87,8 @@ default is whatever is true of the `neighbors` method the grid ends up with:
   `neighbors` to the geometric fallback, which sorts by azimuth, starting at
   the edge from corner 1 to corner 2.
 - `Unordered()` for any other grid on the fallback (general cells, or an
-  overlapping grid, where touching cells have no ring order).
+  overlapping grid of any cell shape), whose neighbours are the cells that touch
+  or overlap the cell and have no ring order.
 
 Define the two-argument method, `winding(grid, ::Connectivity)`; the
 one-argument form calls it with `Vertex()`.
@@ -101,7 +102,7 @@ are omitted. When every edge has a neighbour, neighbour `k` lies across edge
 """
 winding(grid, conn::Connectivity) = _default_winding(cellshape(grid), grid)
 winding(grid) = winding(grid, Vertex())
-# (on an overlapping grid "touching" includes overlaps, which have no ring order)
+# (on an overlapping grid the neighbours are the cells that touch or overlap: no ring order)
 _default_winding(::SingleRing, grid) =
     _uses_neighbor_fallback(grid) && tessellation(grid) isa Tessellating ? CounterClockwise() : Unordered()
 _default_winding(::CellShape, grid) = Unordered()
@@ -124,8 +125,9 @@ Indices of the cells sharing an edge (`Edge()`) or at least a vertex
 (`Vertex()`) with cell `i`, excluding `i`. The disc form returns every cell
 within `k` steps, rings `1:k` concatenated, nearest first. Analytic grids
 override them; any other polygonal grid gets the geometric fallback
-(extension): on `SingleRing` grids, cells sharing boundary points (ordered
-CCW); on `GeneralCells` grids, cells **touching** cell `i` (sharing boundary
+(extension): on tessellating `SingleRing` grids, cells sharing boundary points
+(ordered CCW); on `GeneralCells` grids, and on every grid that declares
+[`Overlapping`](@ref GridInterface.Geometry.Overlapping), cells **touching** cell `i` (sharing boundary
 or overlapping in area), `Unordered`, and `Edge`/`Vertex` coincide.
 
 On a [`Subset`](@ref GridInterface.Subsets.Subset) the plain and disc forms are **clipped** (local indices

@@ -61,6 +61,9 @@ end
 _isgeneric(f, @nospecialize(signature)) = _gridslot(which(f, signature)) === Any
 
 Base.parent(w::GridAndFaceMatrices) = w.grid
+GridInterface._cellcount(w::GridAndFaceMatrices) = GridInterface._cellcount(w.grid)
+GridInterface._show_held(io::IO, w::GridAndFaceMatrices) = print(io, "\n  vertices: ",
+    length(w.matrices) == 1 ? join(size(w.matrices[1]), "×") : "$(length(w.matrices)) matrices, one per face")
 Base.@propagate_inbounds facevertex(w::GridAndFaceMatrices, f, a, b) = w.matrices[f][a, b]
 
 # The verbs `@lattice` or `@structured_quadrilateral` defined for the type of `grid`: the

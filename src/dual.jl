@@ -397,6 +397,16 @@ struct DualGrid{G,T}
 end
 isgrid(::DualGrid) = true
 Base.broadcastable(d::DualGrid) = Ref(d)
+function Base.show(io::IO, d::DualGrid)
+    print(io, "DualGrid(")
+    _show_inner(io, d.primal)
+    print(io, ")")
+end
+function Base.show(io::IO, ::MIME"text/plain", d::DualGrid)
+    _show_header(io, d)
+    print(io, "\n  primal: ")
+    _show_inner(io, d.primal)
+end
 
 """
     dual(grid) -> DualGrid
@@ -456,12 +466,12 @@ end
 function cell_boundary(d::DualGrid, v::Integer)
     1 <= v <= ncells(d) || _throw_bounds(d, v)
     g = d.primal
-    P = typeof(_vpoint(d, v))
+    vp = _floatpoint(_vpoint(d, v))
+    P = typeof(vp)
     if !_isopen(d, v)        # closed fan: the centroids in order, lazily
         return _centroid_ring(g, P, _vcells(d, v))
     end
     cells, a, b = _open_fan(d, v)
-    vp = _vpoint(d, v)
     m = best_manifold(g)
     pts = P[vp, _midpoint(m, vp, _vpoint(d, a))]
     for c in cells
@@ -470,6 +480,9 @@ function cell_boundary(d::DualGrid, v::Integer)
     push!(pts, _midpoint(m, vp, _vpoint(d, b)))
     return pts
 end
+# A centroid or a midpoint is rarely an integer, so a dual ring of integer vertices holds floats.
+_floatpoint(p::Tuple) = map(float, p)
+_floatpoint(p) = p
 _centroid_ring(g, ::Type{P}, cs) where {P} = MappedVec(c -> convert(P, cell_centroid(g, c)), cs)
 
 """
@@ -525,7 +538,7 @@ function vertexat(grid, p)
     check_point(m, p)
     h = cellat(grid, p)
     h === nothing && return nothing
-    P = _pointtype(grid)
+    P = Base.promote_op(_floatpoint, _pointtype(grid))
     best = nothing
     for key in cell_vertex_keys(grid, h)
         (best === nothing || key < best) || continue
@@ -571,6 +584,7 @@ end
 GridAndVertices(grid) = GridAndVertices(grid, _vertex_precomputation(grid))
 
 Base.parent(g::GridAndVertices) = g.grid
+_show_held(io::IO, g::GridAndVertices) = print(io, "\n  vertices: ", nvertices(g))
 vertex_table(g::GridAndVertices{G,<:VertexTable}) where {G} = g.table
 vertex_numbering(g::GridAndVertices{G,VertexNumbering}) where {G} = g.table
 dual(g::GridAndVertices) = DualGrid(g.grid, g.table)

@@ -1,5 +1,16 @@
 # `gridify`, `PolygonVectorGrid` and `GridAndGeometry`.
 
+# A single-ring grid of its own type that declares `Overlapping()`.
+struct OverlappingSquares
+    rings::Vector{Vector{NTuple{2,Float64}}}
+end
+GridInterface.isgrid(::OverlappingSquares) = true
+GridInterface.ncells(g::OverlappingSquares) = length(g.rings)
+GOC.best_manifold(::OverlappingSquares) = GOC.Planar()
+GridInterface.cellshape(::OverlappingSquares) = GridInterface.ConvexCells()
+GridInterface.tessellation(::OverlappingSquares) = GridInterface.Overlapping()
+GridInterface.cell_boundary(g::OverlappingSquares, i::Integer) = g.rings[i][1:4]
+
 # A planar grid of hexagons that computes its ring on every call and counts the calls.
 struct CountedHexes
     nx::Int
@@ -99,7 +110,7 @@ end
     gt = GridAndTree(p)
     @test treeify(gt) === gt.tree && cellat(gt, (2.5, 1.5)) == 7
     @test cell_area.(p, 1:3) ≈ [1.0, 1.0, 1.0]
-    @test sprint(show, p) == "PolygonVectorGrid(12 polygons on $(GOC.Planar()))"
+    @test sprint(show, p) == "PolygonVectorGrid(12 cells on Planar())"
     # the manifold is required: nothing is guessed from the points
     @test_throws MethodError PolygonVectorGrid(polys)
     # any GeoInterface polygon, holes and multipolygons included
@@ -111,15 +122,143 @@ end
     ps = PolygonVectorGrid(best_manifold(sph), [cell_geometry(sph, i) for i in 1:ncells(sph)])
     @test sum(i -> cell_area(ps, i), 1:ncells(ps)) ≈ 4π
     @test cellat(ps, GO.UnitSphereFromGeographic()((10.0, 20.0))) == cellat(sph, GO.UnitSphereFromGeographic()((10.0, 20.0)))
-    # Conformance. Convex polygons pass every law. Read as general cells they fail only the
-    # allocation sweeps over the centroid and the extent, which those fallbacks compute from the polygon.
+    # Conformance. The polygons pass every law, read as convex cells and as general cells.
     @test cellshape(ps) isa ConvexCells
-    for (grid, sweeps) in ((p, ["centroid"]), (ps, ["centroid", "extent"]))
+    for grid in (p, ps)
         @test isempty([r.law for r in check_grid(grid).results if r.status === :fail])
         general = PolygonVectorGrid(best_manifold(grid), grid.polygons; cellshape=GeneralCells())
-        fails = [r.law for r in check_grid(general).results if r.status === :fail]
-        @test fails == expected_fails(["forwarding sweep over $s allocates nothing" for s in sweeps])
+        @test isempty([r.law for r in check_grid(general).results if r.status === :fail])
     end
+end
+
+@testset "PolygonVectorGrid: general cells are read in place" begin
+    sphere = GOC.Spherical(; radius=1.0)
+    onsphere = GO.UnitSphereFromGeographic()
+    square(x, y, s) = [(x, y), (x + s, y), (x + s, y + s), (x, y + s), (x, y)]
+    project(ring) = [onsphere((10x, 10y)) for (x, y) in ring]
+    # an L, two cells that fill around it, and one apart
+    cells = [GI.Polygon([[ring; ring[1:1]]]) for ring in (
+        [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)], [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)],
+        [(2.0, 0.0), (3.0, 1.0), (2.0, 2.0), (2.0, 1.0)], [(3.5, 0.0), (4.5, 0.0), (4.0, 1.0)])]
+    g = PolygonVectorGrid(GOC.Planar(), cells)
+    @test cellshape(g) isa GeneralCells
+    test_grid(g; name="a PolygonVectorGrid with a concave cell")
+    # holes are open and a multipolygon is the union of its parts
+    holed = [square(0.0, 0.0, 4.0), square(1.0, 1.0, 2.0)]
+    parts = [[square(0.0, 0.0, 1.0)], [square(2.0, 0.0, 1.0)]]
+    for (m, at, shapes) in ((GOC.Planar(), identity, (GI.Polygon(holed), GI.MultiPolygon(parts))),
+                            (sphere, p -> onsphere(10 .* p), (GI.Polygon(project.(holed)), GI.MultiPolygon([project.(q) for q in parts]))))
+        h, mp = (PolygonVectorGrid(m, [s]) for s in shapes)
+        @test [cell_contains(h, 1, at(q)) for q in ((0.5, 0.5), (2.0, 2.0), (1.0, 2.0), (5.0, 2.0))] == [true, false, true, false]
+        @test [cell_contains(mp, 1, at(q)) for q in ((0.5, 0.5), (1.5, 0.5), (2.5, 0.5))] == [true, false, true]
+        q = at((0.5, 0.5))
+        for grid in (h, mp)
+            cell_contains(grid, 1, q); cell_extent(grid, 1)
+            @test_noalloc cell_contains(grid, 1, q)
+            @test_noalloc cell_extent(grid, 1)
+        end
+    end
+    # a hole is a hole whichever way its ring runs
+    clockwise = [holed[1], reverse(holed[2])]
+    for (m, rings, at) in ((GOC.Planar(), clockwise, identity), (sphere, project.(clockwise), p -> onsphere(10 .* p)))
+        g = PolygonVectorGrid(m, [GI.Polygon(rings)])
+        @test cellat(g, at((2.0, 2.0))) === nothing && isempty(cellsat(g, at((2.0, 2.0)))) && cellat(g, at((0.5, 0.5))) == 1
+    end
+    # the sphere refuses points that are not `UnitSphericalPoint`s
+    bad = PolygonVectorGrid(sphere, [GI.Polygon([[(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]])]; cellshape=GeneralCells())
+    @test_throws ArgumentError cell_contains(bad, 1, onsphere((0.0, 0.0)))
+    @test_throws ArgumentError cell_centroid(bad, 1)
+    @test_throws ArgumentError cell_extent(bad, 1)
+end
+
+@testset "overlapping cells are neighbours when the grid declares Overlapping" begin
+    square(x, y, s) = [(x, y), (x + s, y), (x + s, y + s), (x, y + s), (x, y)]
+    onsphere = GO.UnitSphereFromGeographic()
+    # two that overlap, one that touches the first along an edge, one apart
+    rings = [square(0.0, 0.0, 2.0), square(1.0, 1.0, 2.0), square(-2.0, 0.0, 2.0), square(8.0, 0.0, 1.0)]
+    for (m, at) in ((GOC.Planar(), identity), (GOC.Spherical(; radius=1.0), onsphere)), shape in (nothing, SimpleCells(), GeneralCells())
+        polys = [GI.Polygon([at.(r)]) for r in rings]
+        pair = PolygonVectorGrid(m, polys[1:2]; cellshape=shape, tessellation=Overlapping())
+        g = PolygonVectorGrid(m, polys; cellshape=shape, tessellation=Overlapping())
+        @test cellshape(g) === something(shape, ConvexCells()) && @inferred(tessellation(g)) === Overlapping()
+        @test neighbors(pair, 1) == [2] && cellsat(pair, at((1.5, 1.5))) == [1, 2] && cellat(pair, at((1.5, 1.5))) == 1
+        @test [neighbors(g, i) for i in 1:4] == [[2, 3], [1], [1], Int[]]
+        @test neighbors(g, 1; connectivity=Edge()) == neighbors(g, 1; connectivity=Vertex()) && winding(g) === Unordered()
+        for w in (GridAndTree(g), GridAndGeometry(g), subset(g, [1, 2]))
+            @test tessellation(w) === Overlapping()
+        end
+        @test neighbors(GridAndTree(g), 1) == neighbors(GridAndGeometry(g), 1) == [2, 3] && neighbors(subset(g, [1, 2]), 1) == [2]
+        test_grid(g; name="overlapping squares")
+    end
+    # a grid that declares nothing keeps the boundary test
+    quiet = PolygonVectorGrid(GOC.Planar(), [GI.Polygon([r]) for r in rings])
+    @test tessellation(quiet) === Tessellating() && neighbors(quiet, 1) == [3] && winding(quiet) === CounterClockwise()
+    # any grid type that declares it, not only `PolygonVectorGrid`
+    @test neighbors(OverlappingSquares(rings), 1) == [2, 3]
+end
+
+@testset "a planar cell whose centroid lies outside it" begin
+    square(x, y, s) = [(x, y), (x + s, y), (x + s, y + s), (x, y + s), (x, y)]
+    u = [(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (2.0, 3.0), (2.0, 1.0), (1.0, 1.0), (1.0, 3.0), (0.0, 3.0), (0.0, 0.0)]
+    general(geom) = PolygonVectorGrid(GOC.Planar(), [geom]; cellshape=GeneralCells())
+    for (name, geom) in (("a U", GI.Polygon([u])), ("a central hole", GI.Polygon([square(0.0, 0.0, 4.0), square(1.0, 1.0, 2.0)])),
+                         ("separate parts", GI.MultiPolygon([[square(0.0, 0.0, 1.0)], [square(4.0, 0.0, 1.5)]])))
+        g = general(geom)
+        @test !cell_contains(g, 1, GO.centroid(geom)) && cell_contains(g, 1, cell_centroid(g, 1))
+        @test_noalloc cell_centroid(g, 1)
+        test_grid(g; name)
+    end
+    # the larger part holds the point
+    @test cell_centroid(general(GI.MultiPolygon([[square(0.0, 0.0, 1.0)], [square(4.0, 0.0, 1.5)]])), 1)[1] > 4
+    # star-shaped rings, half of them with a hole, asked for the interior point directly
+    Ext = Base.get_extension(GridInterface, :GridInterfaceGeometryOpsExt)
+    rng = GridInterfaceConformance.Random.Xoshiro(7)
+    star(n, radius) = (ring = [(r = radius * (0.2 + 0.8rand(rng)); (r * cospi(2k / n), r * sinpi(2k / n))) for k in 1:n]; push!(ring, ring[1]))
+    strictly(geom) = (p = Ext._point_on_surface(geom); cell_contains(general(geom), 1, p) && !any(r -> Ext._on_ring_planar(Ext._unclosed(GOC.Planar(), GI.getpoint(r)), p), GI.getring(geom)))
+    @test all(k -> strictly(GI.Polygon(isodd(k) ? [star(rand(rng, 5:40), 1.0)] : [star(rand(rng, 5:40), 1.0), star(7, 0.1)])), 1:500)
+end
+
+@testset "a stored ring encloses the same region either way round" begin
+    sphere = GOC.Spherical(; radius=1.0)
+    onsphere = GO.UnitSphereFromGeographic()
+    ring(pts) = onsphere.([pts; pts[1:1]])
+    parallel(lat) = ring([(10.0k, lat) for k in 0:35])
+    general(rings; m=sphere) = PolygonVectorGrid(m, [GI.Polygon(rings)]; cellshape=GeneralCells())
+    points = [onsphere((lon, lat)) for lon in -177.0:12.0:180.0 for lat in -88.0:8.0:88.0]
+    inside(g) = [cell_contains(g, 1, p) for p in points]
+    square, hole = ring([(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]), ring([(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0)])
+    concave = ring([(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (20.0, 10.0), (0.0, 40.0)])
+    antimeridian = ring([(160.0, -20.0), (-160.0, -20.0), (-160.0, 20.0), (160.0, 20.0)])
+    for (rings, within, outside) in (([square], (20.0, 20.0), (50.0, 20.0)), ([concave], (5.0, 10.0), (20.0, 30.0)),
+                                     ([square, hole], (5.0, 20.0), (20.0, 20.0)), ([parallel(60.0)], (0.0, 90.0), (0.0, 50.0)),
+                                     ([parallel(1.0)], (0.0, 2.0), (0.0, -2.0)), ([antimeridian], (180.0, 0.0), (0.0, 0.0)))
+        twins = [general(r) for r in (length(rings) == 1 ? (rings, reverse.(rings)) :
+            (rings, reverse.(rings), [rings[1], reverse(rings[2])], [reverse(rings[1]), rings[2]]))]
+        cells = MinLonLat(36, 18)
+        for g in twins
+            p, q = onsphere(within), onsphere(outside)
+            @test cellat(g, p) == 1 && cellsat(g, p) == [1] && cellat(g, q) === nothing && isempty(cellsat(g, q))
+            @test inside(g) == inside(twins[1])
+            @test_noalloc cell_contains(g, 1, p)
+            # a query region, and a small cell inside the large one
+            polygon = cell_geometry(g, 1)
+            for pred in (GridInterface.CentroidIn, GridInterface.Intersects, GridInterface.Within)
+                @test query(cells, pred(polygon)) == query(cells, pred(cell_geometry(twins[1], 1)))
+            end
+            speck = GI.Polygon([ring([within .+ d for d in ((0.0, -0.2), (0.1, -0.1), (0.0, -0.1))])])
+            both = PolygonVectorGrid(sphere, [polygon, speck]; cellshape=GeneralCells())
+            @test neighbors(both, 1) == [2] && neighbors(both, 2) == [1]
+        end
+    end
+    # a ring encloses its smaller side, as its area says; `oriented` declares the left
+    south = parallel(-60.0)
+    oriented = GOC.Spherical(; radius=1.0, oriented=true)
+    for (g, side) in ((general([south]), -1), (general([reverse(south)]), -1), (general([south]; m=oriented), 1), (general([reverse(south)]; m=oriented), -1))
+        @test cell_contains(g, 1, onsphere((0.0, 80.0side))) && !cell_contains(g, 1, onsphere((0.0, -80.0side)))
+    end
+    # a great circle encloses its left
+    @test cell_contains(general([parallel(0.0)]), 1, onsphere((0.0, 5.0))) && !cell_contains(general([parallel(0.0)]), 1, onsphere((0.0, -5.0)))
+    @test cell_contains(general([reverse(parallel(0.0))]), 1, onsphere((0.0, -5.0)))
 end
 
 @testset "PolygonVectorGrid: the shape of the polygons it holds" begin

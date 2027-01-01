@@ -275,7 +275,7 @@ end
     @test sort!(walk(treeify(ep))) == 1:48 && cell_extent(ep, 1) == GI.extent(polys[1, 1])
     @test cellat(ep, (0.5, 0.5)) == 1 && sort(neighbors(ep, 10)) == [1, 2, 3, 9, 11, 17, 18, 19]     # touching (GeneralCells)
     rep = check_grid(ep; name="ExplicitPolygonGrid sheared 8x6")
-    @test all(r -> r.status !== :fail || r.family === :performance, rep.results)
+    @test !any(r -> r.status === :fail, rep.results)
 
     # blockextent is the one extent seam: the cursor's node extents, its leaf entries and
     # cell_extent all come through it, and a 1x1 block is the cell's extent

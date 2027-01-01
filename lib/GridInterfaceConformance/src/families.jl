@@ -4,7 +4,9 @@ struct NotAScheme end   # an id scheme no grid declares
     check_grid(grid; name, nsamples = 64, seed = DEFAULT_SEED, rng = nothing,
                full_tree_limit = 200_000, nonmember = nothing) -> ConformanceReport
 
-Run every family's laws that `grid` claims. Never throws. Samples `nsamples`
+Run every family's laws that `grid` claims. Never throws: an error in the grid's
+methods is a failed law carrying the message. A grid without cell geometry fails
+"the cell geometry can be read", and only its identity is checked. Samples `nsamples`
 cell indices with a fresh generator on `seed` (printed in the report header), or
 with `rng` when given. `nonmember` is an id of the grid's own scheme that names
 no cell of it, for the law that `localindex` answers `nothing` for one; without
@@ -17,6 +19,23 @@ function check_grid(grid; name::AbstractString=string(nameof(typeof(grid))), nsa
         nonmember=nothing)
     rng, seed = sampling_rng(seed, rng)
     rep = ConformanceReport(String(name); seed)
+    completes!(() -> _check_families!(rep, grid, nsamples, full_tree_limit, area_rtol, total_area_limit, rng, nonmember),
+        rep, :identity)
+    quiet || print_report(rep)
+    return rep
+end
+
+# Run a family's checks. An error that escapes its laws is a failed law, never an abort.
+function completes!(f, rep, family)
+    try
+        return f()
+    catch e
+        law!(rep, family, "the checks run to the end", false, "threw: " * first(sprint(showerror, e), 300))
+        return nothing
+    end
+end
+
+function _check_families!(rep, grid, nsamples, full_tree_limit, area_rtol, total_area_limit, rng, nonmember)
     n = ncells(grid)
     m = best_manifold(grid)
     S = sample_indices(rng, n, nsamples)
@@ -27,24 +46,29 @@ function check_grid(grid; name::AbstractString=string(nameof(typeof(grid))), nsa
     # the grid holds its manifold: a GeometryOpsCore manifold, the same on every call
     law!(rep, :identity, "best_manifold is a Manifold, the same on every call",
         m isa GOC.Manifold && best_manifold(grid) == m, string(typeof(m)))
-    check_identity!(rep, grid, n, S, nonmember)
+    completes!(() -> check_identity!(rep, grid, n, S, nonmember), rep, :identity)
+    # every later family reads the polygons
+    if n > 0 && !guarded!(() -> (_cellpts(grid, S[1]); true), rep, :geometry, "the cell geometry can be read")
+        for F in (:tree, :location, :neighbors, :dual, :subsets, :performance)
+            skip!(rep, F, "the cell geometry cannot be read (see geometry)")
+        end
+        return
+    end
     # spherical type contract first: every fallback refuses other types, so a
     # grid that breaks it would otherwise fail every family with the same error
     if m isa Spherical && n > 0 && !check_spherical_types!(rep, grid, S)
         skip!(rep, :tree, "spherical type contract broken (see geometry)")
-        quiet || print_report(rep)
-        return rep
+        return
     end
-    tree = check_tree!(rep, grid, n, m, S, rng, full_tree_limit)
-    check_geometry!(rep, grid, m, S, area_rtol, total_area_limit)
-    check_structured!(rep, grid, S, rng)
-    check_location!(rep, grid, m, S, tree)
-    check_neighbors!(rep, grid, m, S)
-    check_dual!(rep, grid, m, S, rng)
-    check_subsets!(rep, grid, m, S, rng)
-    check_grid_performance!(rep, grid, S)
-    quiet || print_report(rep)
-    return rep
+    tree = completes!(() -> check_tree!(rep, grid, n, m, S, rng, full_tree_limit), rep, :tree)
+    completes!(() -> check_geometry!(rep, grid, m, S, area_rtol, total_area_limit), rep, :geometry)
+    completes!(() -> check_structured!(rep, grid, S, rng), rep, :geometry)
+    completes!(() -> check_location!(rep, grid, m, S, tree), rep, :location)
+    completes!(() -> check_neighbors!(rep, grid, m, S), rep, :neighbors)
+    completes!(() -> check_dual!(rep, grid, m, S, rng), rep, :dual)
+    completes!(() -> check_subsets!(rep, grid, m, S, rng), rep, :subsets)
+    completes!(() -> check_grid_performance!(rep, grid, S), rep, :performance)
+    return
 end
 
 """

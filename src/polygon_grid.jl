@@ -4,7 +4,7 @@
 # ===========================================================================
 
 """
-    PolygonVectorGrid(manifold, polygons::AbstractVector; cellshape = nothing)
+    PolygonVectorGrid(manifold, polygons::AbstractVector; cellshape = nothing, tessellation = Tessellating())
 
 A vector of polygons as a grid: cell `i` is `polygons[i]`. The manifold is
 required and never guessed. On a spherical manifold the vertices are
@@ -25,30 +25,41 @@ rings the caller knows to be single, counter-clockwise and of that shape,
 the polygon's exterior ring, unclosed. On a general grid every other verb
 comes from the geometry.
 
+Pass `tessellation = Overlapping()` when the polygons may overlap. Overlap is
+not looked for: [`tessellation`](@ref) returns what was passed. On an
+overlapping grid cells that overlap are neighbours.
+
 Its tree is the generic R-tree over the polygons' boxes, built on each
 [`treeify`](@ref GridInterface.Trees.treeify). Wrap the grid in
 [`GridAndTree`](@ref GridInterface.Trees.GridAndTree) to build the tree once.
 """
-struct PolygonVectorGrid{M<:Manifold,V<:AbstractVector,S<:CellShape}
+struct PolygonVectorGrid{M<:Manifold,V<:AbstractVector,S<:CellShape,T<:Tessellation}
     manifold::M
     polygons::V
-    PolygonVectorGrid{M,V,S}(manifold, polygons) where {M<:Manifold,V<:AbstractVector,S<:CellShape} = new{M,V,S}(manifold, polygons)
+    PolygonVectorGrid{M,V,S,T}(manifold, polygons) where {M<:Manifold,V<:AbstractVector,S<:CellShape,T<:Tessellation} =
+        new{M,V,S,T}(manifold, polygons)
 end
-PolygonVectorGrid(manifold::Manifold, polygons::AbstractVector; cellshape::Union{Nothing,CellShape}=nothing) =
-    _polygonvector(manifold, polygons, cellshape === nothing ? _vectorshape(manifold, polygons) : cellshape)
-_polygonvector(manifold::M, polygons::V, ::S) where {M,V,S} = PolygonVectorGrid{M,V,S}(manifold, polygons)
+PolygonVectorGrid(manifold::Manifold, polygons::AbstractVector; cellshape::Union{Nothing,CellShape}=nothing,
+        tessellation::Tessellation=Tessellating()) =
+    _polygonvector(manifold, polygons, cellshape === nothing ? _vectorshape(manifold, polygons) : cellshape, tessellation)
+_polygonvector(manifold::M, polygons::V, ::S, ::T) where {M,V,S,T} = PolygonVectorGrid{M,V,S,T}(manifold, polygons)
 isgrid(::PolygonVectorGrid) = true
 Base.broadcastable(g::PolygonVectorGrid) = Ref(g)
 ncells(g::PolygonVectorGrid) = length(g.polygons)
 best_manifold(g::PolygonVectorGrid) = g.manifold
 cellshape(::PolygonVectorGrid{M,V,S}) where {M,V,S} = S()
+tessellation(::PolygonVectorGrid{M,V,S,T}) where {M,V,S,T} = T()
 Base.@propagate_inbounds function cell_geometry(g::PolygonVectorGrid, i::Integer)
     @boundscheck checkbounds(Bool, g.polygons, i) || _throw_bounds(g, i)
     return @inbounds g.polygons[i]
 end
 has_expensive_cell_geometry(::PolygonVectorGrid) = false
-Base.show(io::IO, g::PolygonVectorGrid) =
-    print(io, "PolygonVectorGrid(", length(g.polygons), " polygons on ", g.manifold, ")")
+Base.show(io::IO, g::PolygonVectorGrid) = _show_line(io, g)
+function Base.show(io::IO, ::MIME"text/plain", g::PolygonVectorGrid)
+    _show_header(io, g)
+    print(io, "\n  cellshape: ", nameof(typeof(cellshape(g))), "()")
+    print(io, "\n  tessellation: ", nameof(typeof(tessellation(g))), "()")
+end
 
 # --- the ring of a single-ring polygon ------------------------------------------
 

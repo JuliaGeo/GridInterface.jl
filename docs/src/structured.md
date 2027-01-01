@@ -4,178 +4,312 @@ CurrentModule = GridInterface.Structured
 
 # Structured grids
 
-A structured grid has one or more faces, each a logically rectangular `ni × nj`
-array of cells. At the [`@structured_quadrilateral`](@ref) level each cell takes
-its four corners from a shared `(ni+1) × (nj+1)` vertex lattice, and each side
-is drawn between two lattice vertices. A side whose two corners coincide is
-dropped, so a pole cell is a triangle. [`@lattice`](@ref) is storage only.
+In a structured grid, the cells form rows and columns, like the elements of a matrix.
+Rasters, longitude and latitude grids, curvilinear ocean grids and cubed spheres are all
+structured. The rows and columns may bend, and the cells may have different sizes.
+
+On such a grid, the neighbours of a cell follow from its row and column, and a block
+of rows and columns is also a region in space. GridInterface uses this to find
+neighbours and points faster than it can for an arbitrary set of polygons.
+
+You have two options:
+
+- Use one of the [ready-made grids](#Ready-made-grids), if you have coordinates in
+  vectors or matrices.
+- [Make your own type structured](#Making-your-own-type-structured), if you already
+  have a grid type. You say how many rows and columns it has and where the corners
+  are, and GridInterface defines the other methods.
+
+Two words are used throughout this page. A *face* is one rectangular array of cells. A
+raster has one face, and a cubed sphere has six. A *vertex* is a corner point of a
+cell. A face of `ni` by `nj` cells has `ni + 1` by `nj + 1` vertices, which neighbouring
+cells share.
 
 ```@docs
 Structured
 ```
 
-## Joining the family
+## Ready-made grids
 
-A grid joins the family with one macro line after its struct. There are two
-levels:
-
-- `@lattice MyGrid`: the grid stores its cells in rectangular faces. It gets
-  indexing, quadtrees and tiles.
-- `@structured_quadrilateral MyGrid`: the cells are also quadrilaterals on the
-  shared lattice vertices. It gets everything above, and cell boundaries,
-  analytic neighbours, vertex keys and point location.
-
-The type needs no supertype and keeps any it has elsewhere. Both levels require
-[`facesize`](@ref) to return positive cell dimensions `(ni, nj)`.
-
-A single-face shared-vertex provider writes the macro line and three methods:
-
-```julia
-using GridInterface
-using GridInterface.Structured
-import GeometryOpsCore as GOC
-
-# Works on any manifold: the points are in that manifold's coordinates.
-struct SharedVertices{M<:GOC.Manifold,P<:AbstractMatrix}
-    manifold::M
-    points::P
-end
-@structured_quadrilateral SharedVertices
-GOC.best_manifold(g::SharedVertices) = g.manifold
-Structured.facesize(g::SharedVertices, f) = (size(g.points, 1) - 1, size(g.points, 2) - 1)
-Structured.facevertex(g::SharedVertices, f, a, b) = g.points[a, b]
-```
-
-The macros are exported by `GridInterface.Structured`, not by GridInterface.
-Without `using GridInterface.Structured`, write
-`Structured.@structured_quadrilateral`. The type may be a type expression, as
-in `@structured_quadrilateral SharedVertices{<:GOC.Planar}`, which joins the
-planar grids only.
-
-### What the macro defines
-
-The macro defines ordinary methods on your type, in your module. It defines
-`isgrid`, [`islattice`](@ref) and, for `@structured_quadrilateral`,
-[`is_structured_quadrilateral_grid`](@ref) as `true`, so the type writes no `isgrid`
-line of its own. It defines one method
-for each verb the family answers. Each method is
-one line that calls a named function of this module:
-`neighbors(g::MyGrid, k; connectivity)` calls
-[`structured_neighbors`](@ref)`(g, k, connectivity)`.
-[`LATTICE_VERBS`](@ref) and [`STRUCTURED_VERBS`](@ref) name the verbs. The
-tables in the docstrings of [`@lattice`](@ref) and
-[`@structured_quadrilateral`](@ref) give every method and the function it calls.
-
-### Your own method for a verb
-
-List the verb in `except` and write the method. The named function gives the
-family's answer as a starting point:
-
-```julia
-@structured_quadrilateral MyGrid except = (cellshape, neighbors)
-GridInterface.cellshape(::MyGrid) = GridInterface.SimpleCells()
-GridInterface.neighbors(g::MyGrid, k::Integer; connectivity = GridInterface.Vertex()) =
-    reverse(Structured.structured_neighbors(g, k, connectivity))
-```
-
-A listed verb gets no method from the macro. One name covers every method the
-macro defines under it. `maxneighbors` covers `maxneighbors(g, ::Edge)` and
-`maxneighbors(g, ::Vertex)`, so a grid whose pole fans are unbounded lists it
-and writes both. `chunks` covers `chunks(g)` and `chunks(g, tile)`. A name the
-macro does not define is an error that lists the valid names.
-
-To write one method of a verb and keep the family's others, list that method as
-a call:
-
-```julia
-@structured_quadrilateral MyGrid except = (maxneighbors(g, ::Vertex), chunks(g))
-GridInterface.maxneighbors(::MyGrid, ::GridInterface.Vertex) = nothing
-GridInterface.chunks(g::MyGrid) = my_chunks(g)
-```
-
-The macro still defines `maxneighbors(g, ::Edge)` and `chunks(g, tile)`. Write
-the call as the macro's table does: the grid, then the type of each argument. A
-type may be left out where the number of arguments tells the methods apart, so
-`chunks(g, tile)` names one method. A call that matches no one method is an
-error that lists the calls the verb takes.
-
-List every verb you write a method for, wherever the method is. The methods of
-one type are often spread over several files, and some are added by another
-module. The `except` list names all of them. When a verb is missing from the
-list, what happens depends on where your method is:
-
-| your method is | what happens |
+| what you have | grid |
 |---|---|
-| before the macro line | The macro throws an `ArgumentError` that names the verb and the fix. A method on a union that names your type counts. |
-| after the macro line, in the same package | Julia reports the overwrite when the package precompiles. |
-| in another package | Julia reports the overwrite when that package precompiles. |
-| in a script, a test file or the REPL | Your method replaces the macro's with no message. |
+| a vector of x or longitude cell edges, and one of y or latitude cell edges | [`RegularGrid`](@ref) |
+| a matrix with the corner points of the cells | [`CellBasedGrid`](@ref) |
+| a matrix of polygons | [`ExplicitPolygonGrid`](@ref) |
 
-After Julia's report the package loads without a precompile cache, and your
-method is the one in effect. The fix is to list the verb.
+`RegularGrid` takes the edges of the cells, and not their centres, so there is one more
+edge than there are cells. The edges must increase, but they do not have to be evenly
+spaced:
 
-Julia reports only a method with the macro's signature. A later method with
-another signature, such as `k::Int` where the macro has `k::Integer`, replaces
-nothing. Both methods exist and Julia says nothing. A method on an abstract
-supertype of your type is not your type's own: the macro's method is more
-specific and wins. List the verb to keep the supertype's method.
+```@example structured
+using GridInterface
+using GridInterface.Structured, GridInterface.Location, GridInterface.Neighbors
+import GeometryOps as GO
 
-The named functions take any grid that has the hooks and `ncells`. They are
-ordinary functions, so a type can also call them without the macro.
+lonlat = RegularGrid(
+    GO.Spherical(),
+    [0, 5, 10, 20, 40],    # longitudes of the cell edges, in degrees
+    [30, 40, 45, 50],      # latitudes of the cell edges
+)
+ncells(lonlat)
+```
 
-### Faces and numbering
+The cells are numbered along the first coordinate first, like the elements of a Julia
+matrix. Here cells 1 to 4 have latitudes from 30° to 40°.
 
-The default [`nfaces`](@ref) is `1`. Default [`faceindex`](@ref) and
-[`facecell`](@ref) use column-major indices (`i` fastest) within each face
-and concatenate faces in face order.
+The colour shows the index of each cell:
 
-Several faces require a fourth method, `Structured.nfaces(g::MyGrid) = ...`, with
-`facesize` and `facevertex` handling each face. The default maps scan face sizes
-and can be slower than provider-specific arithmetic. A provider may write its
-own maps; the concrete grids do. Custom numbering implements both maps and
-declares [`facecolumnmajor`](@ref) `false` when indices do not ascend with `i`
-fastest. Seam and axis hooks remain optional. The default [`facefan`](@ref) is
-[`structured_facefan`](@ref) and the default [`blockextent`](@ref) is
-[`structured_blockextent`](@ref). A provider's own method calls these for the
-cases it does not treat itself.
+```@example structured
+using GLMakie, GeoMakie
+cells = [cell_geometry(lonlat, k) for k in 1:ncells(lonlat)]
+cells = GO.transform(GO.GeographicFromUnitSphere(), cells)   # back to longitude and latitude
+poly(cells; color = 1:ncells(lonlat), strokewidth = 1)
+```
 
-### Stored polygons
+Both `RegularGrid` and `CellBasedGrid` look at the coordinates to see whether the last
+column of cells meets the first, as on a global grid, and whether a row ends in a pole.
+The keywords `periodic` and `collapsed` let you state this yourself.
 
-A planar provider storing whole polygons uses the lattice level and writes
-three methods, without shared-vertex geometry:
+```@docs
+RegularGrid
+CellBasedGrid
+ExplicitPolygonGrid
+```
+
+## Making your own type structured
+
+Suppose your type stores a matrix of corner points:
+
+```@example structured
+struct CornerGrid{M<:GO.Manifold, P<:AbstractMatrix}
+    manifold::M
+    corners::P
+end
+```
+
+Write the macro [`@structured_quadrilateral`](@ref) after it. This declares that
+`CornerGrid` is a grid, and that its cells are quadrilaterals in rows and columns.
+
+```@example structured
+@structured_quadrilateral CornerGrid
+nothing # hide
+```
+
+Then define three methods. Each face has a number, `f`, which is always 1 for this
+grid.
+
+```@example structured
+GridInterface.best_manifold(g::CornerGrid) = g.manifold
+
+# the number of cells along each side of face f
+Structured.facesize(g::CornerGrid, f) = size(g.corners) .- 1
+
+# the corner point in row a and column b of face f
+Structured.facevertex(g::CornerGrid, f, a, b) = g.corners[a, b]
+```
+
+The grid is ready. This one is a band around the Earth between 60° south and 60° north,
+with 12 cells around and 6 cells from south to north:
+
+```@example structured
+topoint = GO.UnitSphereFromGeographic()
+band = CornerGrid(
+    GO.Spherical(),
+    [topoint((lon, lat)) for lon in 0:30:360, lat in -60:20:60],
+)
+ncells(band)
+```
+
+```@example structured
+band_cells = [cell_geometry(band, k) for k in 1:ncells(band)]
+band_cells = GO.transform(GO.GeographicFromUnitSphere(), band_cells)
+poly(band_cells; color = 1:ncells(band), strokewidth = 1, axis = (; type = GlobeAxis))
+```
+
+```@example structured
+cellat(band, topoint((100.0, 10.0)))
+```
+
+Cell `(i, j)` has the corners `(i, j)`, `(i + 1, j)`, `(i + 1, j + 1)` and `(i, j + 1)`.
+They have to run counter-clockwise, as seen from above the plane or from outside the
+sphere. If yours run clockwise, swap the two dimensions or reverse one of them in
+`facevertex`.
+
+### Cells that meet across a border
+
+The first and the last column of this band touch each other at longitude 0. GridInterface
+does not know that yet, so cell 1 has no neighbours to the west:
+
+```@example structured
+neighbors(band, 1)
+```
+
+A place where two borders meet is called a *seam*. You describe seams with
+[`facecross`](@ref). It is called for a cell on the border of a face, and returns the
+cell on the other side, or `nothing` if there is none. The sides of a cell are numbered
+counter-clockwise. If `i` increases to the east and `j` to the north, then 1 is south, 2
+is east, 3 is north and 4 is west.
+
+```@example structured
+function Structured.facecross(g::CornerGrid, f, i, j, side)
+    ni, nj = facesize(g, f)
+    side == 2 && return (f, 1, j, 4)    # going east, arrive at the west side of column 1
+    side == 4 && return (f, ni, j, 2)   # going west, arrive at the east side of column ni
+    return nothing                      # the grid ends in the south and the north
+end
+neighbors(band, 1)
+```
+
+Cells 12 and 24, at the other end of the matrix, are now neighbours too. The
+[conformance tests](@ref "Checking your work") report a missing seam.
+
+Here are cell 1 in yellow and its neighbours in green, in the rows and columns of the matrix:
+
+```@example structured
+marks = zeros(facesize(band, 1))
+marks[neighbors(band, 1)] .= 1
+marks[1] = 2
+heatmap(marks)
+```
+
+### Several faces
+
+If your grid has several faces, define [`nfaces`](@ref) too, and let `facesize` and
+`facevertex` use their argument `f`. The cells of face 1 come first in the numbering, then
+those of face 2, and so on.
+
+On a cubed sphere, the seams are the edges of the cube. [`FaceSeams`](@ref) can find them
+for you by comparing the corners of the faces. Compute it once, store it in your grid, and
+let `facecross` call [`seamcross`](@ref):
 
 ```julia
-# Planar only: the field's type says so.
-struct StoredPolygons{P<:AbstractMatrix}
-    manifold::GOC.Planar
+Structured.facecross(g::MyCubedSphere, f, i, j, side) =
+    seamcross(g.seams, g, f, i, j, side)
+```
+
+### More methods you can define
+
+The functions in this table are optional.
+
+| method | define it when | otherwise |
+|---|---|---|
+| [`facecross`](@ref)`(grid, f, i, j, side)` | cells meet across the border of a face | the grid ends at each border |
+| [`facefan`](@ref)`(grid, f, a, b)` | more than four cells meet at a vertex, as at the pole of a longitude and latitude grid. Returns all the cells around that vertex, counter-clockwise. Also [replace](#Replacing-a-method-the-macro-defines) `maxneighbors`, which the macro sets to 8 | follows `facecross` around the vertex |
+| [`has_faceaxes`](@ref)`(grid, f)` | the x coordinate depends only on the column and the y coordinate only on the row, as in a raster: return `true`, and define [`faceaxes`](@ref) and [`facecoords`](@ref) | `cellat` starts in the middle and walks from cell to cell towards the point |
+| [`faceperiod`](@ref)`(grid, f)` | one of those coordinates repeats, such as longitude after 360° | neither repeats |
+| [`blockextent`](@ref)`(grid, f, irange, jrange)` | you can enclose a block of cells without visiting its corners | encloses the corners on the border of the block |
+| [`faceindex`](@ref)`(grid, f, i, j)` and [`facecell`](@ref)`(grid, k)` | your cells are numbered in another order. Also define [`facecolumnmajor`](@ref)`(grid, f) = false` if the numbers do not run along `i` first | `i` runs fastest, then `j`, then `f` |
+
+If two corners of a cell are the same point, as at a pole, GridInterface treats the cell
+as a triangle.
+
+### Replacing a method the macro defines
+
+The macro defines ordinary methods for your type, such as `ncells(::CornerGrid)` and
+`neighbors(::CornerGrid, i)`. Its docstring [below](#The-macros) lists them. To write one
+yourself, name it after `except`:
+
+```julia
+@structured_quadrilateral MyGrid except = (cellshape,)
+GridInterface.cellshape(::MyGrid) = SimpleCells()
+```
+
+This is what to do if some of your cells are not convex, because the macro declares
+`ConvexCells()`.
+
+Each of these methods calls a function that you can use in your own version. This
+one returns the usual neighbours in the opposite order:
+
+```julia
+@structured_quadrilateral MyGrid except = (neighbors, winding)
+GridInterface.winding(::MyGrid, ::Connectivity) = Clockwise()
+GridInterface.neighbors(g::MyGrid, i::Integer; connectivity = Vertex()) =
+    reverse(structured_neighbors(g, i, connectivity))
+```
+
+Some names stand for two methods. To replace only one, write it as a call, such as
+`except = (maxneighbors(g, ::Vertex),)`.
+
+Do not leave out `except`. If your method comes before the macro, you get an error
+that says what to write. If it comes after, two methods with the same signature compete:
+Julia complains when it precompiles a package, and silently uses the later one in a
+script.
+
+## Storing polygons in rows and columns
+
+Your cells may be in rows and columns but be stored as whole polygons, which do not
+share corners. Use the macro [`@lattice`](@ref) for these. You define the number of rows
+and columns, and the polygon of each cell:
+
+```@example structured
+import GeoInterface as GI
+
+struct PolygonMatrix{P<:AbstractMatrix}
+    manifold::GO.Planar
     polygons::P
 end
-@lattice StoredPolygons
-GOC.best_manifold(g::StoredPolygons) = g.manifold
-Structured.facesize(g::StoredPolygons, f) = size(g.polygons)
-GridInterface.cell_geometry(g::StoredPolygons, k::Integer) = g.polygons[k]
+@lattice PolygonMatrix
+GridInterface.best_manifold(g::PolygonMatrix) = g.manifold
+Structured.facesize(g::PolygonMatrix, f) = size(g.polygons)
+GridInterface.cell_geometry(g::PolygonMatrix, i::Integer) = g.polygons[i]
 ```
 
-It keeps the ordinary [`GeneralCells`](@ref GridInterface.Geometry.GeneralCells) geometry
-contract. Load GeometryOps to enable geometric extent, location and neighbour
-fallbacks. Planar [`blockextent`](@ref) unions every cell extent in the block;
-storage order does not imply adjacent polygon coordinates. Curved storage
-providers must implement `blockextent(g, f, ir, jr)` with conservative bounds
-covering every cell in the block.
+```@example structured
+# 3 by 2 rectangles with gaps between them
+rectangle(x, y) = GI.Polygon([[(x, y), (x + 0.8, y), (x + 0.8, y + 0.8), (x, y + 0.8), (x, y)]])
+plots = PolygonMatrix(GO.Planar(), [rectangle(x, y) for x in 0.0:2.0, y in 0.0:1.0])
+cellat(plots, (1.5, 1.5))
+```
 
-### Types outside the family
+```@example structured
+poly([cell_geometry(plots, k) for k in 1:ncells(plots)]; color = 1:ncells(plots))
+```
 
-A type without the macro gets none of these methods. [`islattice`](@ref) and
-[`is_structured_quadrilateral_grid`](@ref) are `false` for it, and nothing reads its face hooks.
+GridInterface uses the rows and columns only for the spatial tree and for dividing the
+grid into tiles. Everything else comes from the polygons, as for any other grid. Cells
+that are close in the matrix should therefore be close in space, or searches are slow. On a
+sphere, you also have to define [`blockextent`](@ref).
 
-The transparent wrappers ([`GridAndTree`](@ref GridInterface.Trees.GridAndTree),
-[`GridAndVertices`](@ref GridInterface.Vertices.GridAndVertices),
-[`GridAndGeometry`](@ref GridInterface.Geometry.GridAndGeometry),
-[`ChunkedGrid`](@ref GridInterface.Subsets.ChunkedGrid)) answer both traits and
-every face hook from their parent. [`GridAndFaceMatrices`](@ref) does too, and
-reads [`facevertex`](@ref) from the matrices it stores. A
-[`Subset`](@ref GridInterface.Subsets.Subset) renumbers the cells, so it is not
-a lattice and reaches the family through its parent.
+If you do not need a type of your own, [`ExplicitPolygonGrid`](@ref) does the same.
+
+## Storing the vertices
+
+Some grids compute each corner when asked, for example by converting it from longitude
+and latitude. That takes little memory, but it is slow if the corners are needed many
+times, as in regridding. [`GridAndFaceMatrices`](@ref) computes every corner once and
+stores it. Use the result in place of the grid:
+
+```@example structured
+stored = GridAndFaceMatrices(lonlat)
+neighbors(stored, 6) == neighbors(lonlat, 6)
+```
+
+It takes about 24 bytes per cell on a sphere, and 16 on the plane.
+[`GridAndGeometry`](@ref GridInterface.Geometry.GridAndGeometry), which works for any
+grid, stores whole polygons and takes 136 and 104 bytes per cell.
+
+If you write a package that reads the cells of an unknown grid many times, these two
+lines store only what is worth storing:
+
+```julia
+if has_expensive_cell_geometry(grid) && is_structured_quadrilateral_grid(grid)
+    grid = GridAndFaceMatrices(grid)
+end
+if has_expensive_cell_geometry(grid)    # not structured, or has its own polygons
+    grid = GridAndGeometry(grid)
+end
+```
+
+```@docs
+GridAndFaceMatrices
+```
+
+## The macros
+
+`islattice` and `is_structured_quadrilateral_grid` tell you which of the two macros a
+grid uses. Both are `true` for `@structured_quadrilateral`, and only the first for
+`@lattice`. A [`Subset`](@ref GridInterface.Subsets.Subset) of a structured grid is not
+structured, because it may leave out any of the cells.
 
 ```@docs
 @lattice
@@ -186,7 +320,41 @@ islattice
 is_structured_quadrilateral_grid
 ```
 
+## Describing the faces
+
+These are the functions that you define for your grid. Only `facesize` is always needed,
+and `facevertex` too if you use `@structured_quadrilateral`.
+
+```@docs
+nfaces
+facesize
+facevertex
+faceindex
+facecell
+has_faceaxes
+faceaxes
+facecoords
+faceperiod
+facelocalindex
+facecolumnmajor
+facecross
+facefan
+blockextent
+```
+
+### Seams
+
+Use these if the faces of your grid share whole sides, as on a cubed sphere.
+
+```@docs
+FaceSeams
+seamcross
+```
+
 ## The functions behind the macros
+
+The methods that the macros define call these functions. You need them only to build on
+the default answer when you replace a method.
 
 ```@docs
 lattice_ncells
@@ -206,42 +374,22 @@ structured_blockextent
 structured_facefan
 ```
 
-## The face protocol
-
-```@docs
-nfaces
-facesize
-facevertex
-faceindex
-facecell
-has_faceaxes
-faceaxes
-facecoords
-faceperiod
-facelocalindex
-facecolumnmajor
-facecross
-facefan
-blockextent
-```
-
-## Seams
-
-```@docs
-FaceSeams
-seamcross
-```
-
 ## Trees and tiles
 
-A single storage face has a quadtree; several faces add a root over their
-quadtrees. Each node is an index block of a face. Its
-[`index_span`](@ref GridInterface.Trees.index_span) is a
-[`LatticeBlock`](@ref GridInterface.Trees.LatticeBlock) when indices are column-major,
-so [`subtree`](@ref GridInterface.Trees.subtree) prunes it exactly against a tile.
-Tiles are lazy `Subset`s whose indices stay in their type ([`TileIndices`](@ref)).
-A tile's extent and its tree nodes use [`blockextent`](@ref); the cost of computing
-bounds depends on the provider's implementation.
+The spatial tree of a structured grid is a quadtree: each node is a block of rows and
+columns, which is split in half along each side to get the nodes below it. It takes no
+time to build, because a node only stores the numbers of its rows and columns. If there
+are several faces, one more node holds the trees of all the faces.
+
+[`chunks`](@ref GridInterface.Subsets.chunks)`(grid)` divides each face into tiles of 64
+by 64 cells. Give another size as a second argument:
+
+```@example structured
+length(GridInterface.chunks(band, (4, 3)))   # tiles of 4 by 3 cells
+```
+
+You meet the types below only if you write code that works on the nodes or the tiles
+themselves.
 
 ```@docs
 TopDownQuadtreeCursor
@@ -252,38 +400,9 @@ TileIndices
 TileChunks
 ```
 
-## Concrete grids
-
-```@docs
-CellBasedGrid
-RegularGrid
-ExplicitPolygonGrid
-```
-
-## Stored vertices
-
-[`GridAndFaceMatrices`](@ref) stores the vertices of a structured quadrilateral
-grid, each computed once. A consumer
-that reads the cells many times wraps a grid whose polygons are expensive in
-two lines:
-
-```julia
-has_expensive_cell_geometry(grid) && is_structured_quadrilateral_grid(grid) && (grid = GridAndFaceMatrices(grid))
-has_expensive_cell_geometry(grid) && (grid = GridAndGeometry(grid))
-```
-
-The first line stores the vertices of a structured quadrilateral grid, which
-serve its polygons, its extents and its tree at 24 bytes per cell on the
-sphere. The second stores the polygons of any grid that is still expensive: a
-grid at another level, or a structured quadrilateral grid that answers
-[`cell_boundary`](@ref GridInterface.Geometry.cell_boundary) or
-[`cell_geometry`](@ref GridInterface.Geometry.cell_geometry) itself.
-
-```@docs
-GridAndFaceMatrices
-```
-
 ## Internals
+
+These are not part of the interface, and may change.
 
 ```@docs
 Corners

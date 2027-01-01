@@ -140,7 +140,7 @@ end
     # the polygon bag stores Vector{Any}: only the performance family may fail
     @test failed_families(check_grid(PolygonBag(); name="PolygonBag")) == [:performance]
     polys = [GI.Polygon([[(i + 0.2j, j), (i + 1 + 0.2j, j), (i + 1.2 + 0.2j, j + 1), (i + 0.2 + 0.2j, j + 1), (i + 0.2j, j)]]) for i in 0:7, j in 0:5]
-    @test failed_families(check_grid(ExplicitPolygonGrid(GOC.Planar(), polys); name="ExplicitPolygonGrid")) ⊆ [:performance]
+    expect_clean(check_grid(ExplicitPolygonGrid(GOC.Planar(), polys); name="ExplicitPolygonGrid"))
     expect_clean(check_laziness(TinyPlanar(4, 3), TinyPlanar(16, 12)))
     expect_clean(check_laziness(TinyCubeSphere(2), TinyCubeSphere(8)))
 end
@@ -158,6 +158,36 @@ end
     # a grid that claims everything is told nothing
     _, _, skips, msgs = capture(() -> test_grid(TinyCubeSphere(2); name="TinyCubeSphere"))
     @test skips == 0 && !any(m -> occursin("skipped", m), msgs)
+end
+
+# A grid with extents and no polygons, and one whose point location throws.
+struct ExtentOnly{M}
+    manifold::M
+end
+GridInterface.isgrid(::ExtentOnly) = true
+GridInterface.ncells(::ExtentOnly) = 4
+GridInterface.best_manifold(g::ExtentOnly) = g.manifold
+GridInterface.cell_extent(::ExtentOnly{<:GOC.Planar}, i::Integer) = GridInterface.Extents.Extent(X=(i - 1.0, i + 0.0), Y=(0.0, 1.0))
+struct ThrowingLocation{G}
+    grid::G
+end
+GridInterface.isgrid(::ThrowingLocation) = true
+GridInterface.ncells(g::ThrowingLocation) = ncells(g.grid)
+GridInterface.best_manifold(g::ThrowingLocation) = GridInterface.best_manifold(g.grid)
+GridInterface.cellshape(g::ThrowingLocation) = GridInterface.cellshape(g.grid)
+GridInterface.cell_boundary(g::ThrowingLocation, i::Integer) = GridInterface.cell_boundary(g.grid, i)
+GridInterface.cellat(::ThrowingLocation, p) = error("no location here")
+
+@testset "check_grid reports an error instead of throwing" begin
+    rep = check_grid(ExtentOnly(GOC.Planar()))
+    @test failed_laws(rep) == ["the cell geometry can be read"]
+    @test any(r -> r.status === :fail && occursin("defines no `cell_geometry`", r.detail), rep.results)
+    @test family_status(rep)[:identity] === :pass && :tree in skipped_families(rep) && :location in skipped_families(rep)
+    @test failed_laws(check_grid(ExtentOnly(GOC.Spherical(; radius=1.0)))) == ["the cell geometry can be read"]
+    rep = check_grid(ThrowingLocation(TinyPlanar(4, 3)))
+    @test any(r -> r.family === :location && r.status === :fail && occursin("no location here", r.detail), rep.results)
+    @test family_status(rep)[:neighbors] === :pass
+    @test failed_families(check_grid(1)) == [:identity]
 end
 
 @testset "each mock fails exactly its family" begin

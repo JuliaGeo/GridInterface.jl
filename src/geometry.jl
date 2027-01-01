@@ -36,10 +36,8 @@ struct GeneralCells <: Polygonal end
     cellshape(grid) -> CellShape
 
 The shape every cell of `grid` has: `ConvexCells()`, `SimpleCells()` or
-`GeneralCells()`. **Required** (one of the four required methods; see
-[`GridInterface`](@ref)). Declared per grid, not per cell. The default is `GeneralCells()`, which refuses
-`cell_boundary`, so a single-ring grid must declare `SimpleCells()` or
-`ConvexCells()`.
+`GeneralCells()`. Declared per grid, not per cell. **Required for single-ring
+grids**: the default is `GeneralCells()`, which refuses [`cell_boundary`](@ref).
 """
 cellshape(grid) = GeneralCells()
 
@@ -205,7 +203,7 @@ end
 
 The exterior ring of cell `i`: counter-clockwise, **unclosed**, points on the
 manifold (`UnitSphericalPoint`s on the sphere). **Required for single-ring
-grids** (the fourth required method, or [`cell_geometry`](@ref)).
+grids**; a general grid defines [`cell_geometry`](@ref) instead.
 Exists only for `SingleRing` grids (refused otherwise). Return a static ring
 (`SVector`, a tuple-backed vector) to make sweeps allocation free, or define
 [`cell_boundary!`](@ref).
@@ -245,7 +243,9 @@ cell_corners(grid, i::Integer) = CollapsedRing(cell_boundary(grid, i))
 
 Cell `i` as a GeoInterface polygonal geometry (polygon, possibly with holes, or
 multipolygon) whose vertices lie on the manifold. **Required for general grids**
-(instead of [`cell_boundary`](@ref)). Generic method for
+(instead of [`cell_boundary`](@ref)). Its rings may run either way. On the sphere a ring
+encloses the smaller of the two regions it bounds; on `Spherical(; oriented = true)` the
+exterior's region is the one on its left. Generic method for
 `SingleRing` grids: the closed ring of [`cell_boundary`](@ref), no copy.
 """
 @inline cell_geometry(grid, i::Integer) = _cell_geometry(cellshape(grid), grid, i)
@@ -269,7 +269,21 @@ has_expensive_cell_geometry(grid) = false
 """
     cell_centroid(grid, i)
 
-A point strictly inside cell `i`. Fallback (extension): from the geometry.
+The representative point of cell `i`. A grid's own method returns a point of the
+cell: the conformance suite tests it with [`cell_contains`](@ref), for which the
+boundary counts as inside. Fallback (extension), from the geometry:
+
+- On the plane, the area centroid if the cell contains it, otherwise a point in
+  the interior of the cell. The centroid is strictly inside a convex cell. In
+  any other cell it can lie on the boundary.
+- On the sphere, the normalised mean of the cell's vertices. It is strictly
+  inside a convex cell. It can lie **outside** a concave cell, a cell with a
+  hole or a multipolygon, so a spherical grid of [`SimpleCells`](@ref) or
+  [`GeneralCells`](@ref) defines its own method where a consumer needs a point
+  of the cell.
+
+The centroid of a dual cell is the primal vertex. On the outer boundary of a
+regional grid that vertex is a point of the dual cell's ring.
 """
 cell_centroid(grid, i::Integer) = fallback_centroid(best_manifold(grid), grid, i)
 
@@ -348,7 +362,8 @@ struct Overlapping <: Tessellation end
 Whether the cells of `grid` may overlap: `Tessellating()` (they do not, the
 default) or `Overlapping()`. On an overlapping grid
 [`cellat`](@ref GridInterface.Location.cellat) returns the lowest containing index unless the grid answers
-analytically; [`cellsat`](@ref GridInterface.Location.cellsat) returns every containing index.
+analytically; [`cellsat`](@ref GridInterface.Location.cellsat) returns every containing index, and the
+generic [`neighbors`](@ref GridInterface.Neighbors.neighbors) counts cells that overlap as neighbours.
 """
 tessellation(grid) = Tessellating()
 

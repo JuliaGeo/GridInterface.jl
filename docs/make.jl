@@ -1,5 +1,10 @@
 using GridInterface
 using Documenter
+using GLMakie
+
+# Show figures only as PNG, which Documenter writes to files. As HTML they would be
+# embedded in the page, above its size threshold.
+GLMakie.Makie.backend_showable(::Type{GLMakie.Screen}, ::MIME"text/html") = false
 
 DocMeta.setdocmeta!(GridInterface, :DocTestSetup, :(using GridInterface); recursive=true)
 

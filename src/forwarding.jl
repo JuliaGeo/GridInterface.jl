@@ -33,6 +33,20 @@ abstract type AbstractWrappedGrid end
 isgrid(::AbstractWrappedGrid) = true
 Base.broadcastable(g::AbstractWrappedGrid) = Ref(g)
 
+function Base.show(io::IO, g::AbstractWrappedGrid)
+    print(io, nameof(typeof(g)), "(")
+    _show_inner(io, parent(g))
+    print(io, ")")
+end
+function Base.show(io::IO, ::MIME"text/plain", g::AbstractWrappedGrid)
+    _show_header(io, g)
+    print(io, "\n  grid: ")
+    _show_inner(io, parent(g))
+    _show_held(io, g)
+end
+# A line for what the wrapper holds beside its grid.
+_show_held(io::IO, g::AbstractWrappedGrid) = nothing
+
 # Whether `f(grid, ::T)` is GridInterface's generic method: on `grid` itself, or
 # on the grid under wrappers that only forward `f`. A wrapper that holds what
 # the generic method reads asks this once, when it is built.

@@ -35,6 +35,18 @@ struct Subset{G,V<:AbstractVector{Int},R}
 end
 isgrid(::Subset) = true
 Base.broadcastable(s::Subset) = Ref(s)
+function Base.show(io::IO, s::Subset)
+    print(io, "Subset(", _cellcount(s), " of ")
+    _show_inner(io, s.parent)
+    print(io, ")")
+end
+function Base.show(io::IO, ::MIME"text/plain", s::Subset)
+    _show_header(io, s, string(ncells(s), " of ", ncells(s.parent), " cells"))
+    print(io, "\n  cells: ")
+    _show_ends(io, s.cells)
+    print(io, "\n  parent: ")
+    _show_inner(io, s.parent)
+end
 
 """
     subset(grid, cells)
@@ -279,6 +291,7 @@ struct ChunkedGrid{G,C} <: AbstractWrappedGrid
     chunks::C
 end
 Base.parent(g::ChunkedGrid) = g.grid
+_show_held(io::IO, g::ChunkedGrid) = print(io, "\n  chunks: ", g.chunks === nothing ? "none" : length(g.chunks))
 chunks(g::ChunkedGrid) = g.chunks
 chunkat(g::ChunkedGrid, i::Integer) = _chunkat(g.chunks, g, Int(i))
 

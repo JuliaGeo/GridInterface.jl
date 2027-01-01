@@ -216,6 +216,10 @@ end
         @test e.point == old.point
         @test e.radius == old.radius
         matches_legacy(goodpoly)
+        # a source whose point iterator allows one pass gives the same cap and centroid
+        onepass = bag(lazy_polygon(spherepts); manifold=GOC.Spherical())
+        @test GridInterface.cell_extent(onepass, 1) == e
+        @test GridInterface.cell_centroid(onepass, 1) == GridInterface.cell_centroid(goodpoly, 1)
     end
 end
 end

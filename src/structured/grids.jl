@@ -92,6 +92,11 @@ Base.@propagate_inbounds facevertex(g::CellBasedGrid, f, a, b) = g.points[a, b]
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::CellBasedGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
 GridInterface.maxneighbors(::CellBasedGrid, ::Edge) = 4
+function Base.show(io::IO, ::MIME"text/plain", g::CellBasedGrid)
+    GridInterface._show_header(io, g)
+    print(io, "\n  points: ", join(size(g.points), "×"))
+    print(io, "\n  periodic: ", g.periodic, ", collapsed: ", g.collapsed)
+end
 GridInterface.maxneighbors(g::CellBasedGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 
 """
@@ -148,6 +153,13 @@ _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
     ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
 facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
 GridInterface.maxneighbors(::RegularGrid, ::Edge) = 4
+function Base.show(io::IO, ::MIME"text/plain", g::RegularGrid)
+    GridInterface._show_header(io, g)
+    print(io, "\n  x: ")
+    GridInterface._show_ends(io, g.x)
+    print(io, "\n  y: ")
+    GridInterface._show_ends(io, g.y)
+end
 GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 has_faceaxes(::RegularGrid, f) = true
 faceaxes(g::RegularGrid, f) = (g.x, g.y)
@@ -188,6 +200,8 @@ nfaces(::ExplicitPolygonGrid) = 1
 @inline faceindex(g::ExplicitPolygonGrid, f, i, j) = _colmajor_index(g, i, j)
 @inline facecell(g::ExplicitPolygonGrid, k) = _colmajor_cell(g, k)
 facesize(g::ExplicitPolygonGrid, f) = size(g.polygons)
+Base.show(io::IO, ::MIME"text/plain", g::ExplicitPolygonGrid) =
+    (GridInterface._show_header(io, g); print(io, "\n  cellshape: GeneralCells()"))
 
 GridInterface.cell_geometry(g::ExplicitPolygonGrid, k::Integer) = ((_, i, j) = _facecell(g, k); g.polygons[i, j])
 GridInterface.cell_extent(g::ExplicitPolygonGrid, k::Integer) =
@@ -219,3 +233,8 @@ function _blockextent(::Spherical, g::ExplicitPolygonGrid, f, ir::UnitRange{Int}
     radius = maximum(p -> spherical_distance(center, p), all_points)
     return SphericalCap(center, radius * 1.0001)
 end
+
+# The three grids above have one face, so they print its shape.
+const _OneFaceGrid = Union{CellBasedGrid,RegularGrid,ExplicitPolygonGrid}
+GridInterface._cellcount(g::_OneFaceGrid) = string(join(facesize(g, 1), "×"), " cells")
+Base.show(io::IO, g::_OneFaceGrid) = GridInterface._show_line(io, g)

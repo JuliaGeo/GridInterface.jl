@@ -17,8 +17,9 @@ that `using GridInterface` exports besides the submodule names:
 
 With GeometryOps loaded everything else has a default. Without it, also define
 [`cell_extent`](@ref Geometry.cell_extent) and [`treeify`](@ref Trees.treeify).
-A grid with `cell_extent` and no cell geometry still gets trees and candidate
-queries, but nothing that reads a polygon. Vertex and dual operations have
+On the plane, a grid with `cell_extent` and no cell geometry still gets trees and
+[`query_candidates`](@ref Location.query_candidates), but nothing that reads a
+polygon; on the sphere it also defines `treeify`. Vertex and dual operations have
 additional shape and topology requirements documented in their API families.
 
 Everything else is an optional API family, one submodule each, which exports
@@ -63,7 +64,7 @@ module GridInterface
 # GeometryOps.
 import SpatialTreeInterface as STI
 import SpatialTreeInterface: split_weight, subtree_indices
-import UnitSphericalGeometryCore: UnitSphericalPoint, SphericalCap, UnitSphereFromGeographic
+import UnitSphericalGeometryCore: UnitSphericalPoint, SphericalCap, UnitSphereFromGeographic, GeographicFromUnitSphere
 # -------------------------------------------------------------------------------
 
 import GeometryOpsCore as GOC
@@ -130,6 +131,7 @@ The conformance suite checks a wrapper against this list.
 const WRAPPED_VERBS = Tuple((f, Ts) for (_, f, Ts) in _WRAPPED_REGISTRY)
 
 include("structured/Structured.jl")
+include("plotting.jl")       # @enable_makie, @enable_plots
 
 # --- The implementer's minimum, and the families -------------------------------
 export isgrid, ncells, best_manifold
@@ -137,5 +139,6 @@ export cellshape, SimpleCells, ConvexCells, GeneralCells, cell_boundary, cell_ge
 export treeify, gridify
 export Indices, Geometry, Trees, Location, Neighbors, Vertices, Subsets, Structured
 public is_strictly_ascending
+public @enable_makie, @enable_plots
 
 end

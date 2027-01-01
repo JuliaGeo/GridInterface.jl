@@ -11,7 +11,7 @@ of every cell, and [`PolygonVectorGrid`](@ref) is a vector of polygons as a grid
 module Geometry
 
 import ..GridInterface: AbstractWrappedGrid, GI, Manifold, UnitSphericalPoint, _has_fallback_tree, _isfallback,
-    _throw_bounds, best_manifold, check_point,
+    _show_header, _show_line, _throw_bounds, best_manifold, check_point,
     isgrid, iscurved, fallback_area, fallback_centroid, fallback_contains, fallback_extent,
     forward_wrapped!, ncells
 import ..Indices: AbstractCellID, localindex

@@ -33,9 +33,19 @@ end
 Structured.@structured_quadrilateral DimensionalGrid except = (maxneighbors,)
 
 Base.broadcastable(g::DimensionalGrid) = Ref(g)
-function Base.show(io::IO, g::DimensionalGrid)
+function GridInterface._cellcount(g::DimensionalGrid)
     nx, ny = facesize(g, 1)
-    print(io, "DimensionalGrid(", g.xfirst ? "X×Y, $nx×$ny" : "Y×X, $ny×$nx", ", ", GOC.best_manifold(g), ")")
+    return g.xfirst ? "$nx×$ny (X×Y) cells" : "$ny×$nx (Y×X) cells"
+end
+Base.show(io::IO, g::DimensionalGrid) = GridInterface._show_line(io, g)
+# The edges of the cells, in the order of the array's dimensions and lookups.
+function Base.show(io::IO, ::MIME"text/plain", g::DimensionalGrid)
+    GridInterface._show_header(io, g)
+    x, y = ("X", g.lattice.x, g.xrev), ("Y", g.lattice.y, g.yrev)
+    for (name, edges, rev) in (g.xfirst ? (x, y) : (y, x))
+        print(io, "\n  ", name, ": ")
+        GridInterface._show_ends(io, rev ? view(edges, lastindex(edges):-1:1) : edges)
+    end
 end
 
 # Lattice cell (i, j) counts from the west and the south; (ix, iy) are the array's subscripts along X and Y.

@@ -1,7 +1,7 @@
 name = "GridInterface"
 uuid = "ae69c2d7-6fba-4c43-9473-473fff3cdc1f"
-version = "0.0.1"
-authors = ["GridInterface contributors", "Rafael Schouten", "Anshul Singhvi", "Gael Forget", "Milan Klower", "Simone Silvestri"]
+version = "0.1.0"
+authors = ["Anshul Singhvi <anshulsinghvi@gmail.com>", "Maarten Pronk <git@evetion.nl>", "Alexander Kmoch", "Fabian Gans", "Milan Klower", "Simone Silvestri", "GridInterface contributors"]
 
 [deps]
 DE9IM = "5483dedb-0874-478e-8d7a-8c665bf87f01"
@@ -15,14 +15,14 @@ UnitSphericalGeometryCore = "374d2b58-edf9-4f97-868a-42ae1c074d0a"
 [weakdeps]
 DimensionalData = "0703355e-b756-11e9-17c0-8b28908087d0"
 GeometryOps = "3251bfac-6a57-4b6d-aa61-ac1fef2975ab"
+Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
+RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
 
 [extensions]
 GridInterfaceDimensionalDataExt = "DimensionalData"
 GridInterfaceGeometryOpsExt = "GeometryOps"
-
-[sources]
-SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "SpatialTreeInterface"}
-UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "UnitSphericalGeometryCore"}
+GridInterfaceMakieExt = "Makie"
+GridInterfaceRecipesBaseExt = "RecipesBase"
 
 [compat]
 DE9IM = "0.1"
@@ -31,6 +31,8 @@ Extents = "0.1"
 GeoInterface = "1"
 GeometryOps = "0.1.48"
 GeometryOpsCore = "0.1.12"
+Makie = "0.24"
+RecipesBase = "1"
 SmallCollections = "0.6.3"
 SpatialTreeInterface = "1"
 UnitSphericalGeometryCore = "0.1"

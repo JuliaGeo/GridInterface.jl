@@ -219,6 +219,7 @@ end
 GridAndTree(grid; leaf_capacity=Balanced()) = GridAndTree(grid, treeify(grid; leaf_capacity))
 
 Base.parent(g::GridAndTree) = g.grid
+_show_held(io::IO, g::GridAndTree) = print(io, "\n  tree: ", nameof(typeof(g.tree)))
 treeify(g::GridAndTree; kw...) = g.tree
 treeify(g::GridAndTree, ::LeafHint) = g.tree
 treeify(g::GridAndTree, ::Integer) = g.tree
