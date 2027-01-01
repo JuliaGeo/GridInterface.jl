@@ -60,7 +60,14 @@ using StaticArrays: SMatrix, SVector
             end
         end
     end
-    @test @inferred(RegularGrid(plane, 3.0:-1.0:0.0, 0.0:3.0)) isa RegularGrid
+    # one type for either direction of an axis, of every kind of vector, and no copy of an axis that ascends
+    for v in (0.0:3.0, collect(0.0:3.0), LinRange(0, 3, 4), 0:1:3, 0:3, view(collect(0.0:6.0), 1:4)), w in (v, reverse(v)), mirror in (false, true)
+        g = @inferred RegularGrid(plane, w, w; transform=affine(1.0, 0.0, 0.0, mirror ? -1.0 : 1.0))
+        @test g.x === w && g.y === w && issorted(Structured.faceaxes(g, 1)[1]) && issorted(Structured.faceaxes(g, 1)[2])
+        @test @inferred(RegularGrid(plane, w, w)) isa RegularGrid
+    end
+    edges = collect(0.0:3.0)
+    @test Structured.faceaxes(RegularGrid(plane, edges, edges), 1) === (edges, edges)
     down = RegularGrid(sphere, -180.0:1.0:180.0, 90.0:-1.0:-90.0)
     @test_noalloc cellat(down, usp((10.5, 20.5)))
     @test_noalloc cell_extent(down, 40_000)

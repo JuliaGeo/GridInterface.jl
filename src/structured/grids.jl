@@ -169,16 +169,21 @@ Cells still have geodesic edges between their vertices.
 - Code that reads the grid from several tasks calls `transform` and `inverse` from all of them.
   A Proj transformation is not safe for that.
 """
-struct RegularGrid{M<:Manifold,DX,DY,T,I}
+struct RegularGrid{M<:Manifold,DX,DY,T,I,LX,LY}
     manifold::M
     x::DX
     y::DY
+    # the same axes in the order of the lattice, where they ascend: `y` is negated when `mirrored`
+    latticex::LX
+    latticey::LY
     periodic::NTuple{2,Bool}
+    # the first and the last row of the lattice
     collapsed::NTuple{2,Bool}
     # from axis coordinates to a point on the manifold, and back; `inverse` may be `nothing`
     transform::T
     inverse::I
-    # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
+    # on the plane and without a transform: whether no two neighbouring values of an axis coincide, so that no
+    # cell has a degenerate side
     distinct::Bool
     # whether the lattice of the face runs against each axis, and whether its second chart coordinate is `-y`
     reversed::NTuple{2,Bool}
@@ -189,24 +194,37 @@ struct RegularGrid{M<:Manifold,DX,DY,T,I}
         _check_axis(:y, y)
         # the axes under a transform are not degrees
         transform === identity && iscurved(manifold) && _check_longitudes(x)
-        return new{M,DX,DY,T,I}(manifold, x, y, periodic, collapsed, transform, inverse,
-            transform === identity && _distinct(x) && _distinct(y),
-            (_descends(x), _descends(y) != mirrored), mirrored)
+        reversed = (_descends(x), _descends(y) != mirrored)
+        latticex = _latticeaxis(transform, x, reversed[1], false)
+        latticey = _latticeaxis(transform, y, reversed[2], mirrored)
+        return new{M,DX,DY,T,I,typeof(latticex),typeof(latticey)}(manifold, x, y, latticex, latticey,
+            periodic, reversed[2] ? reverse(collapsed) : collapsed, transform, inverse,
+            transform === identity && !iscurved(manifold) && _distinct(x) && _distinct(y), reversed, mirrored)
     end
 end
 # Point location searches an axis as a sorted vector.
 function _check_axis(name, x)
     length(x) >= 2 || throw(ArgumentError("RegularGrid: the $name axis holds $(length(x)) cell edges, and one cell needs two"))
     descends = _descends(x)
-    all(k -> descends ? x[k] > x[k+1] : x[k] < x[k+1], 1:length(x)-1) || throw(ArgumentError(
+    (descends ? _allsteps(>, x) : _allsteps(<, x)) || throw(ArgumentError(
         "RegularGrid: the $name axis must ascend or descend, without repeated values or NaN, and it does not."))
     return nothing
 end
 _descends(x) = first(x) > last(x)
+# Whether `f` holds for every pair of neighbouring values. Each value of a range is computed once.
+@inline function _allsteps(f, x)
+    previous = first(x)
+    for k in 2:length(x)
+        value = x[k]
+        f(previous, value) || return false
+        previous = value
+    end
+    return true
+end
 # A great circle joins two meridians the short way round, so no geodesic cell is 180° wide. Columns past a
 # full circle lie over the first ones.
 function _check_longitudes(x)
-    all(k -> abs(Float64(x[k+1]) - Float64(x[k])) < 180 * (1 - 1e-9), 1:length(x)-1) || throw(ArgumentError(
+    _allsteps((a, b) -> abs(Float64(b) - Float64(a)) < 180 * (1 - 1e-9), x) || throw(ArgumentError(
         "RegularGrid: a column spans 180 degrees of longitude or more, and no cell with geodesic edges does. " *
         "Split it into three columns or more around the globe."))
     span = abs(Float64(last(x)) - Float64(first(x)))
@@ -214,27 +232,19 @@ function _check_longitudes(x)
         "RegularGrid: the x axis spans $span degrees of longitude, so its cells overlap. Drop the columns past 360 degrees."))
     return nothing
 end
-# An axis of a `RegularGrid` in the order of its face, and with the sign that makes it ascend.
-struct FaceAxis{T,X<:AbstractVector{T}} <: AbstractVector{T}
-    values::X
-    reversed::Bool
-    negated::Bool
+# An axis in the order of the lattice, and negated for a mirrored grid, so that it ascends and is read without
+# a check. The result has one type for either direction: a type whose reverse is of another type gives a `Vector`.
+const ReversibleAxis = Union{Vector,StepRange,StepRangeLen,LinRange}
+function _latticeaxis(transform, x::X, reversed, negated) where {X<:ReversibleAxis}
+    x = reversed ? reverse(x)::X : x
+    return negated ? (-x)::X : x
 end
-Base.size(a::FaceAxis) = size(a.values)
-Base.IndexStyle(::Type{<:FaceAxis}) = IndexLinear()
-Base.@propagate_inbounds function Base.getindex(a::FaceAxis, k::Int)
-    v = a.values[_along(a.reversed, k, length(a.values))]
-    return a.negated ? -v : v
-end
-# On the values themselves, where a range answers by arithmetic. The keyword `rev` allocates.
-function Base.searchsortedlast(a::FaceAxis, v::Real)
-    w = a.negated ? -v : v
-    a.reversed || return a.negated ? searchsortedlast(a.values, w, Base.Order.Reverse) : searchsortedlast(a.values, w)
-    n = length(a.values) + 1
-    return n - (a.negated ? searchsortedfirst(a.values, w) : searchsortedfirst(a.values, w, Base.Order.Reverse))
-end
+_latticeaxis(transform, x::AbstractUnitRange, reversed, negated) =
+    _latticeaxis(transform, first(x):oneunit(eltype(x)):last(x), reversed, negated)
+_latticeaxis(::typeof(identity), x::AbstractUnitRange, reversed, negated) = x     # it ascends
+_latticeaxis(transform, x, reversed, negated) = _latticeaxis(transform, collect(x), reversed, negated)
 # The test `Corners` makes of a planar cell's sides, made once of the axis: both orders, as the ring runs both ways.
-_distinct(x) = all(k -> !_nearaxis(x[k], x[k+1]) && !_nearaxis(x[k+1], x[k]), 1:length(x)-1)
+_distinct(x) = _allsteps((a, b) -> !_nearaxis(a, b) && !_nearaxis(b, a), x)
 _nearaxis(a, b) = GridInterface.Geometry._nearcoord(Float64(a), Float64(b))
 Base.broadcastable(g::RegularGrid) = Ref(g)
 RegularGrid(x, y; kw...) = RegularGrid(Planar(), x, y; kw...)
@@ -249,9 +259,9 @@ end
 _spansperiod(x, period) = period !== nothing && abs(abs(last(x) - first(x)) - period) <= 1e-9 * period
 GOC.best_manifold(g::RegularGrid) = g.manifold
 nfaces(::RegularGrid) = 1
-facesize(g::RegularGrid, f) = (length(g.x) - 1, length(g.y) - 1)
+facesize(g::RegularGrid, f) = (length(g.latticex) - 1, length(g.latticey) - 1)
 # The lattice of the face is the one whose cells run counter-clockwise, and the cell indices follow the
-# axes as given. `_along` turns a place on the lattice into a place on the axis, and back.
+# axes as given. `_along` turns a cell on the lattice into a cell on the axis, and back.
 @inline _along(reversed, k, n) = reversed ? n + 1 - k : k
 @inline function faceindex(g::RegularGrid, f, i, j)
     ni, nj = facesize(g, f)
@@ -264,20 +274,18 @@ end
 end
 facecolumnmajor(g::RegularGrid, f) = g.reversed === (false, false)
 Base.@propagate_inbounds function facevertex(g::RegularGrid, f, a, b)
-    x, y = g.x[_along(g.reversed[1], a, length(g.x))], g.y[_along(g.reversed[2], b, length(g.y))]
-    return _istransformed(g) ? _transformedpoint(g, x, y) : _vertex(g.manifold, x, y)
+    xy = (g.latticex[a], g.latticey[b])
+    return _istransformed(g) ? _transformedpoint(g, _chartcoords(g, xy)...) : _vertex(g.manifold, xy[1], xy[2])
 end
 _vertex(::Planar, x, y) = (x, y)
 _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
-# the collapsed rows in the order of the lattice
-@inline _latticecollapsed(g::RegularGrid) = g.reversed[2] ? reverse(g.collapsed) : g.collapsed
 @inline facecross(g::RegularGrid, f, i, j, s) =
-    ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, _latticecollapsed(g), ni, nj, i, j, s))
-facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, _latticecollapsed(g), f, a, b)
+    ((ni, nj) = facesize(g, 1); _seamcross(g.periodic, g.collapsed, ni, nj, i, j, s))
+facefan(g::RegularGrid, f, a, b) = _facefan(g, g.periodic, g.collapsed, f, a, b)
 GridInterface.maxneighbors(::RegularGrid, ::Edge) = 4
 GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.collapsed)
 has_faceaxes(g::RegularGrid, f) = g.inverse !== nothing
-faceaxes(g::RegularGrid, f) = (FaceAxis(g.x, g.reversed[1], false), FaceAxis(g.y, g.reversed[2], g.mirrored))
+faceaxes(g::RegularGrid, f) = (g.latticex, g.latticey)
 function facecoords(g::RegularGrid, f, p)
     _istransformed(g) && return _chartcoords(g, _axiscoords(g, p))
     return iscurved(g.manifold) ? GeographicFromUnitSphere()(p) : (Float64(GI.x(p)), Float64(GI.y(p)))
@@ -292,7 +300,7 @@ _closedspan(x, periodic) = periodic ? abs(Float64(last(x) - first(x))) : nothing
 # transformed one that leaves no border: it closes on itself from one pole row to the other.
 GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) && (_istransformed(g) ?
     g.periodic[1] && all(g.collapsed) :
-    (g.periodic[1] || abs(last(g.x) - first(g.x)) >= 360) && min(first(g.y), last(g.y)) <= -90 && max(first(g.y), last(g.y)) >= 90)
+    (g.periodic[1] || last(g.latticex) - first(g.latticex) >= 360) && first(g.latticey) <= -90 && last(g.latticey) >= 90)
 # This is the hook, so a wrapper sees that the grid answers it itself.
 blockextent(g::RegularGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) = _regular_blockextent(g, g, f, ir, jr)
 # The extent of a block of `g`, whose vertices are read through `facevertex(v, ...)`. A block of a planar

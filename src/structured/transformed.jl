@@ -36,7 +36,7 @@ _negatable(y) = y
 _negatable(y::AbstractVector{<:Unsigned}) = Int.(y)
 
 # The chart coordinates of axis coordinates, and back: the same flip.
-@inline _chartcoords(g::RegularGrid, (x, y)) = (x, g.mirrored ? -y : y)
+@inline _chartcoords(g::RegularGrid, (x, y)) = (x, ifelse(g.mirrored, -y, y))
 
 # The point on the manifold at axis coordinates (x, y).
 @inline _transformedpoint(g::RegularGrid, x, y) = _onmanifold(g.manifold, g.transform((x, y)))

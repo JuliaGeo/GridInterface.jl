@@ -137,7 +137,7 @@ end
 
     # the identity is no transform
     @test RegularGrid(sphere, 0:3, 0:3; transform=identity) === RegularGrid(sphere, 0:3, 0:3)
-    @test sizeof(RegularGrid(0:3, 0:3)) == sizeof((0:3, 0:3, (true, true), (true, true), true, (true, true), true))
+    @test sizeof(RegularGrid(0:3, 0:3)) == sizeof((0:3, 0:3, 0:3, 0:3, (true, true), (true, true), true, (true, true), true))
     @test !STI.node_extent_is_expensive(treeify(RegularGrid(0:3, 0:3))) && STI.node_extent_is_expensive(treeify(named["affine on the plane"]))
     @test GridInterface.has_expensive_cell_geometry(named["affine on the plane"])
     @test occursin("RotatedPole", sprint(show, MIME"text/plain"(), named["rotated pole"]))
