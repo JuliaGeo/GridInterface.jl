@@ -64,7 +64,7 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         @test cellat(globe, lonlat(5, 5)) in query(globe, most)
         # every kind of box against the longitudes and latitudes of the centroids
         place = [GO.UnitSpherical.GeographicFromUnitSphere()(cell_centroid(globe, i)) for i in 1:ncells(globe)]
-        for (x0, x1) in ((-180, 180), (0, 360), (-170, 170), (-120, 120), (-91, 91), (-180, 0), (20, 50), (170, 190)),
+        for (x0, x1) in ((-180, 180), (0, 360), (-170, 170), (-120, 120), (-91, 91), (0, 350), (-180, 0), (20, 50), (170, 190)),
             (y0, y1) in ((-90, 90), (-60, 60), (-80, 80), (-90, 21), (-21, 90), (30, 60), (60, 90), (-90, -60))
             b = Extents.Extent(X=(Float64(x0), Float64(x1)), Y=(Float64(y0), Float64(y1)))
             inside = [i for (i, (lon, lat)) in enumerate(place) if y0 < lat < y1 && mod(lon - x0, 360) < x1 - x0]
@@ -86,9 +86,22 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
     @testset "Within a region with a notch or a hole" begin
         notched = polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0), (2.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)])
         bar = PolygonVectorGrid(plane, [polygon([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)])])
-        @test_broken isempty(query(bar, Within(notched)))
+        @test isempty(query(bar, Within(notched)))
         holed = polygon([(-1.0, -1.0), (4.0, -1.0), (4.0, 4.0), (-1.0, 4.0)], [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)])
-        @test_broken !(5 in query(RegularGrid(0.0:3.0, 0.0:3.0), Within(holed)))
+        @test !(5 in query(RegularGrid(0.0:3.0, 0.0:3.0), Within(holed)))
+        # the same on the sphere, and regions that share edges with the cells they hold
+        corner(x, y) = lonlat(x, y)
+        gap = polygon([corner(0, 0), corner(40, 0), corner(40, 40), corner(0, 40)], [corner(10, 10), corner(10, 20), corner(20, 20), corner(20, 10)])
+        inner = RegularGrid(sphere, 0.0:10.0:40.0, 0.0:10.0:40.0)
+        @test !(6 in query(inner, Within(gap))) && 7 in query(inner, Within(gap))
+        @test query(inner, Within(polygon(collect(cell_boundary(inner, 6))))) == [6] == query(inner, Contains(polygon(collect(cell_boundary(inner, 6)))))
+        tilt(x, y) = (5.0e6 + 0.3x - 0.1y, 4.0e6 + 0.1x + 0.3y)          # metres of a map projection
+        rotated = CellBasedGrid([tilt(x, y) for x in 0:4, y in 0:4])
+        block = polygon([tilt(1, 1), tilt(2, 1), tilt(3, 1), tilt(3, 2), tilt(3, 3), tilt(2, 3), tilt(1, 3), tilt(1, 2)])
+        @test query(rotated, Within(block)) == [6, 7, 10, 11]
+        ell = polygon([(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (1.0, 1.0), (1.0, 2.0), (0.0, 2.0)])
+        @test query(unit, Within(ell)) == [1, 2, 5]
+        @test query(PolygonVectorGrid(plane, [ell]; cellshape=SimpleCells()), Contains(polygon([(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 2.0)]))) == Int[]
     end
 
     @testset "extents" begin

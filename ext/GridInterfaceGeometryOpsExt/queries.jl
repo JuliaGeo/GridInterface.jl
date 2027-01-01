@@ -62,6 +62,7 @@ function _in_polys(::Spherical, b::_LonLatBox, q; tol=1e-12)
     return (b.south <= -90 || _north_of(x0, x1, b.south, q, across) >= -tol) &&
         (b.north >= 90 || _north_of(x0, x1, b.north, q, across) <= tol)
 end
+_parts(b::_LonLatBox) = (b,)
 _hypot2(q) = sqrt(q[1]^2 + q[2]^2)
 # How far q lies north of the arc between two meridians at latitude y.
 function _north_of(x0, x1, y, q, across)

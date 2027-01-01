@@ -46,6 +46,60 @@ _allpts(P) = (q for poly in P for r in poly for q in r)
 
 _intersects(m, A, B) = _edge_relation(m, A, B) !== :none ||
     any(q -> _in_polys(m, B, q), _allpts(A)) || any(q -> _in_polys(m, A, q), _allpts(B))
-# A within B: no proper crossing, every point of A in B, no point of B strictly inside A
-_within(m, A, B) = _edge_relation(m, A, B) !== :cross &&
-    all(q -> _in_polys(m, B, q), _allpts(A)) && !any(q -> _strictly_in_polys(m, A, q), _allpts(B))
+# A within B: no proper crossing, every point of A in B, no point of B strictly inside A. Where
+# the boundaries touch, an edge may still leave the region between two touching points, and A
+# may fill a hole or a notch of B, so there the stretches between the touching points and one
+# interior point decide.
+function _within(m, A, B)
+    relation = _edge_relation(m, A, B)
+    relation === :cross && return false
+    all(q -> _in_polys(m, B, q), _allpts(A)) || return false
+    any(q -> _strictly_in_polys(m, A, q), _allpts(B)) && return false
+    relation === :none && return true
+    all(q -> _in_polys(m, B, q), _stretches(m, A, B)) || return false
+    any(q -> _strictly_in_polys(m, A, q), _stretches(m, B, A)) && return false
+    return all(_parts(A)) do part
+        q = _interior_point(m, part)
+        q === nothing || _in_polys(m, B, q)
+    end
+end
+# The polygons of a set, each as a set of its own.
+_parts(polys) = ([poly] for poly in polys)
+
+_on_edge(::Spherical, a, b, q) = _on_arc(a, b, q, 1e-12)
+_on_edge(::Planar, a, b, q) = _on_ring_planar((a, b), q)
+# The midpoints of the stretches into which the vertices of B cut the edges of A, less those
+# of the stretches that run along an edge of B.
+function _stretches(m, A, B)
+    Ring = _ringtype(m)
+    out = Ring()
+    for poly in A, r in poly, k in eachindex(r)
+        a, b = r[k], r[mod1(k + 1, length(r))]
+        ends = push!(Ring(), a, b)
+        for q in _allpts(B)
+            _on_edge(m, a, b, q) && push!(ends, q)
+        end
+        sort!(ends; by=q -> _chord(m, a, q))
+        for n in 1:length(ends)-1
+            p, q = ends[n], ends[n+1]
+            _chord(m, p, q) > 1e-12 || continue
+            any(poly -> any(r -> _runs_along(m, r, p, q), poly), B) || push!(out, _mid(m, p, q))
+        end
+    end
+    return out
+end
+_runs_along(m, r, p, q) = any(k -> (a = r[k]; b = r[mod1(k + 1, length(r))]; _on_edge(m, a, b, p) && _on_edge(m, a, b, q)), eachindex(r))
+# A point strictly inside a polygon set: beside the middle of an edge, as near as it takes.
+function _interior_point(m, polys)
+    for poly in polys, r in poly, k in eachindex(r)
+        a, b = r[k], r[mod1(k + 1, length(r))]
+        for f in (0.25, 1e-2, 1e-4, 1e-6, -0.25, -1e-2, -1e-4, -1e-6)
+            q = _beside(m, a, b, f)
+            _strictly_in_polys(m, polys, q) && return q
+        end
+    end
+    return nothing
+end
+# The point to the left of the middle of an edge, `f` edge lengths away.
+_beside(::Planar, a, b, f) = ((a[1] + b[1]) / 2 - f * (b[2] - a[2]), (a[2] + b[2]) / 2 + f * (b[1] - a[1]))
+_beside(::Spherical, a, b, f) = _normalize(_add(_mid(Spherical(), a, b), _scale(_cross(a, b), f)))
