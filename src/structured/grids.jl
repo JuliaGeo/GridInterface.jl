@@ -177,9 +177,9 @@ facecoords(g::RegularGrid, f, p) = iscurved(g.manifold) ? GeographicFromUnitSphe
 # longitude is periodic whatever the grid's span
 _axisperiod(m) = iscurved(m) ? (360.0, nothing) : (nothing, nothing)
 faceperiod(g::RegularGrid, f) = _axisperiod(g.manifold)
-# a spherical lon/lat grid spanning 360° × 180° covers the sphere
+# a spherical lon/lat grid that closes on itself and reaches both poles covers the sphere
 GridInterface.isglobal(g::RegularGrid) = iscurved(g.manifold) &&
-    last(g.x) - first(g.x) >= 360 && first(g.y) <= -90 && last(g.y) >= 90
+    (g.periodic[1] || last(g.x) - first(g.x) >= 360) && first(g.y) <= -90 && last(g.y) >= 90
 # A block of a planar axis pair is four reads. This is the hook, so a wrapper sees that the grid answers it itself.
 blockextent(g::RegularGrid{Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     Extents.Extent(X=(g.x[first(ir)], g.x[last(ir)+1]), Y=(g.y[first(jr)], g.y[last(jr)+1]))

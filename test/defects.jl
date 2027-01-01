@@ -48,7 +48,7 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         # an axis that closes on itself to the tolerance of `periodic` covers the circle
         nearly = RegularGrid(sphere, [0.0, 120.0, 240.0, 360.0 - 1e-8], [-90.0, 0.0, 90.0])
         @test nearly.periodic[1]
-        @test_broken isglobal(nearly)
+        @test isglobal(nearly)
         # one or two columns around the globe: no geodesic ring bounds such a cell
         @test refuses(() -> RegularGrid(sphere, 0.0:180.0:360.0, -90.0:90.0:90.0))
         @test refuses(() -> RegularGrid(sphere, 0.0:360.0:360.0, -90.0:90.0:90.0))
