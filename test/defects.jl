@@ -111,7 +111,7 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         small = RegularGrid(sphere, Float32[10, 10.0001], Float32[40, 40.0001])
         e = cell_extent(small, 1)
         spread(p) = GO.UnitSpherical.spherical_distance(UnitSphericalPoint(Float64.(Tuple(e.point))...), UnitSphericalPoint(Float64.(Tuple(p))...))
-        @test_broken all(p -> spread(p) <= e.radius, cell_boundary(small, 1))
+        @test all(p -> spread(p) <= e.radius, cell_boundary(small, 1))
         # one face that reaches 150° from the pole: its border surrounds the small side
         vertex(u, v) = (r = hypot(u, v) * 150 / sqrt(2); lonlat(atand(v, u), 90 - r))
         disc = CellBasedGrid([vertex(u, v) for u in range(-1, 1; length=13), v in range(-1, 1; length=13)])

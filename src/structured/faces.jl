@@ -487,7 +487,8 @@ end
         !isfinite(distance) && return _whole_sphere_cap(T)
         d = max(d, distance)
     end
-    radius = nextfloat(T(d * T(1.0001)))
+    # the margin is relative, and never under the rounding of the points themselves
+    radius = nextfloat(T(max(d * T(1.0001), d + 8 * eps(T))))
     (!isfinite(radius) || radius > T(pi) / T(2)) && return _whole_sphere_cap(T)
     return SphericalCap(center, radius)
 end
