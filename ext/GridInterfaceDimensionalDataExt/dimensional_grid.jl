@@ -56,10 +56,11 @@ GridInterface.maxneighbors(g::DimensionalGrid, c::Vertex) = GridInterface.maxnei
 Structured.facesize(g::DimensionalGrid, f) = facesize(g.lattice, f)
 Base.@propagate_inbounds Structured.facevertex(g::DimensionalGrid, f, a, b) = Structured.facevertex(g.lattice, f, a, b)
 @inline Structured.facecross(g::DimensionalGrid, f, i, j, s) = Structured.facecross(g.lattice, f, i, j, s)
-Structured.has_faceaxes(::DimensionalGrid, f) = true
+Structured.has_faceaxes(g::DimensionalGrid, f) = Structured.has_faceaxes(g.lattice, f)
 Structured.faceaxes(g::DimensionalGrid, f) = Structured.faceaxes(g.lattice, f)
 Structured.facecoords(g::DimensionalGrid, f, p) = Structured.facecoords(g.lattice, f, p)
 Structured.faceperiod(g::DimensionalGrid, f) = Structured.faceperiod(g.lattice, f)
 Structured.blockextent(g::DimensionalGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int}) =
     Structured.blockextent(g.lattice, f, ir, jr)
+Structured._istransformed(g::DimensionalGrid) = Structured._istransformed(g.lattice)
 @inline Structured._isdeepinside(g::DimensionalGrid, f, i, j, xy, p) = Structured._isdeepinside(g.lattice, f, i, j, xy, p)

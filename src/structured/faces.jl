@@ -759,6 +759,7 @@ function structured_cellat(g, p)
         end
         xy = facecoords(g, f, p)
         xy === nothing && continue
+        _istransformed(g) && return _transformed_cellat(m, g, f, xy, p)
         ij = facelocalindex(g, f, xy[1], xy[2])
         ij === nothing && continue
         _isdeepinside(g, f, ij[1], ij[2], xy, p) && return faceindex(g, f, ij[1], ij[2])
@@ -775,7 +776,9 @@ _isdeepinside(g, f, i, j, xy, p) = false
 # geodesics, not the chart's parallels: a point just across a parallel can
 # lie under the geodesic bulge of the cell on the other side.
 _repair(::Planar, g, f, i, j, p) = faceindex(g, f, i, j)
-function _repair(m, g, f, i, j, p)
+_repair(m, g, f, i, j, p) = (q = _containing_near(g, f, i, j, p); q == 0 ? faceindex(g, f, i, j) : q)
+# The cell that contains `p` among (i, j) and its neighbours, or 0.
+function _containing_near(g, f, i, j, p)
     k = faceindex(g, f, i, j)
     cell_contains(g, k, p) && return k
     for s in 1:4
@@ -786,7 +789,7 @@ function _repair(m, g, f, i, j, p)
     for q in neighbors(g, k)
         cell_contains(g, q, p) && return q
     end
-    return k
+    return 0
 end
 
 # squared chord / Euclidean distance from the mean of a cell's corners to p

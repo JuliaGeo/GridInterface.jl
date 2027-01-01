@@ -74,6 +74,7 @@ import GeoInterface as GI
 include("faces.jl")
 include("seams.jl")
 include("grids.jl")
+include("transformed.jl")
 include("quadtree.jl")
 include("tiles.jl")
 include("macros.jl")
