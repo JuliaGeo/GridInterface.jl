@@ -28,7 +28,9 @@ end
 # the block's corners directly, without the divrem (the Subset constructor's range check)
 Base.first(t::TileIndices) = faceindex(t.grid, t.face, first(t.ir), first(t.jr))
 Base.last(t::TileIndices) = faceindex(t.grid, t.face, last(t.ir), last(t.jr))
-GridInterface.is_strictly_ascending(::TileIndices) = true
+# A face in another data order is scanned: its tiles seldom ascend.
+GridInterface.is_strictly_ascending(t::TileIndices) = facecolumnmajor(t.grid, t.face) ||
+    invoke(GridInterface.is_strictly_ascending, Tuple{AbstractVector}, t)
 function Base.in(p::Integer, t::TileIndices)
     1 <= p <= ncells(t.grid) || return false
     f, i, j = facecell(t.grid, Int(p))

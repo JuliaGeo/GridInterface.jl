@@ -150,8 +150,8 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         array = DD.DimArray(zeros(4, 4), (DD.X(0.0:3.0), DD.Y(3.0:-1.0:0.0)))
         tile = Structured.TileIndices(gridify(array; manifold=plane), 1, 1:2, 1:2)
         @test collect(tile) == [13, 14, 9, 10]
-        @test_broken !GridInterface.is_strictly_ascending(tile)
-        @test_broken refuses(() -> Subset(tile.grid, tile))
+        @test !GridInterface.is_strictly_ascending(tile)
+        @test refuses(() -> Subset(tile.grid, tile))
         own = OwnCandidates(unit)
         @test_broken query_candidates(mockchunks(own, nothing), box) == query_candidates(own, box)
     end
