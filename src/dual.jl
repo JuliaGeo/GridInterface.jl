@@ -397,16 +397,6 @@ struct DualGrid{G,T}
 end
 isgrid(::DualGrid) = true
 Base.broadcastable(d::DualGrid) = Ref(d)
-function Base.show(io::IO, d::DualGrid)
-    print(io, "DualGrid(")
-    _show_inner(io, d.primal)
-    print(io, ")")
-end
-function Base.show(io::IO, ::MIME"text/plain", d::DualGrid)
-    _show_header(io, d)
-    print(io, "\n  primal: ")
-    _show_inner(io, d.primal)
-end
 
 """
     dual(grid) -> DualGrid
@@ -584,7 +574,6 @@ end
 GridAndVertices(grid) = GridAndVertices(grid, _vertex_precomputation(grid))
 
 Base.parent(g::GridAndVertices) = g.grid
-_show_held(io::IO, g::GridAndVertices) = print(io, "\n  vertices: ", nvertices(g))
 vertex_table(g::GridAndVertices{G,<:VertexTable}) where {G} = g.table
 vertex_numbering(g::GridAndVertices{G,VertexNumbering}) where {G} = g.table
 dual(g::GridAndVertices) = DualGrid(g.grid, g.table)

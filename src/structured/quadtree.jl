@@ -43,11 +43,6 @@ end
 _child(q::TopDownQuadtreeCursor{G,L,C}, ir, jr) where {G,L,C} =
     TopDownQuadtreeCursor{G,L,C}(q.grid, q.face, ir, jr, q.leafsize, q.i0, q.j0, q.ni)
 
-function Base.show(io::IO, q::TopDownQuadtreeCursor)
-    print(io, "TopDownQuadtreeCursor(face ", q.face, ", (", q.irange, "), (", q.jrange, "))")
-end
-Base.show(io::IO, ::MIME"text/plain", q::TopDownQuadtreeCursor) = show(io, q)
-
 STI.isspatialtree(::Type{<:TopDownQuadtreeCursor}) = true
 # A node's extent is `blockextent`, derived from the block's perimeter unless
 # the grid has a closed form: a planar `RegularGrid`'s is four axis reads.
@@ -184,7 +179,6 @@ function subtree_indices(t::FaceRootTree)
     return out
 end
 block_indices(t::FaceRootTree) = Base.OneTo(ncells(t.grid))
-Base.show(io::IO, t::FaceRootTree) = print(io, "FaceRootTree(", nfaces(t.grid), " faces)")
 
 # A block's span under the face numbering: one run per row when cell indices
 # ascend `i` fastest (a `LatticeBlock`, exact against a range), the local

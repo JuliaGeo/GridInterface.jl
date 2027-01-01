@@ -132,6 +132,7 @@ const WRAPPED_VERBS = Tuple((f, Ts) for (_, f, Ts) in _WRAPPED_REGISTRY)
 
 include("structured/Structured.jl")
 include("plotting.jl")       # @enable_makie, @enable_plots
+include("utils/Utils.jl")    # how the types print; private
 
 # --- The implementer's minimum, and the families -------------------------------
 export isgrid, ncells, best_manifold

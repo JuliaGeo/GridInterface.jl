@@ -10,7 +10,6 @@ chunking other than its storage partition.
 module Subsets
 
 import ..GridInterface: AbstractWrappedGrid, Extents, GOC, MappedVec, Unsentinel, _intvec, _isfallback, _merge,
-    _cellcount, _show_ends, _show_header, _show_held, _show_inner,
     is_strictly_ascending, _throw_bounds, best_manifold, check_point, isgrid,
     fallback_cellat, fallback_subtree, forward_wrapped!, ncells
 import ..Indices: CellID, GlobalIndex, LocalIndex, OUTSIDE, ParentGrid, _toglobal, cell_id, cellidtypes, convertid,

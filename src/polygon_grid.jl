@@ -54,12 +54,6 @@ Base.@propagate_inbounds function cell_geometry(g::PolygonVectorGrid, i::Integer
     return @inbounds g.polygons[i]
 end
 has_expensive_cell_geometry(::PolygonVectorGrid) = false
-Base.show(io::IO, g::PolygonVectorGrid) = _show_line(io, g)
-function Base.show(io::IO, ::MIME"text/plain", g::PolygonVectorGrid)
-    _show_header(io, g)
-    print(io, "\n  cellshape: ", nameof(typeof(cellshape(g))), "()")
-    print(io, "\n  tessellation: ", nameof(typeof(tessellation(g))), "()")
-end
 
 # --- the ring of a single-ring polygon ------------------------------------------
 

@@ -74,34 +74,3 @@ bit-parity is defined per manifold.
 best_manifold
 
 @noinline _throw_bounds(grid, i) = throw(BoundsError(grid, i))
-
-# --- printing -----------------------------------------------------------------
-# A grid prints as one line inside other displays, `RegularGrid(36×18 cells on Planar())`, and as a
-# header with a few indented lines on its own. Every read is O(1): no cell geometry and no tree.
-
-_show_manifold(io::IO, m::Manifold) = show(io, m)
-_show_manifold(io::IO, ::Planar) = print(io, "Planar()")
-_show_manifold(io::IO, m::Spherical) =
-    print(io, "Spherical(radius = ", m.radius, m.oriented ? ", oriented = true)" : ")")
-
-# The number of cells as a grid prints it. A one-face structured grid prints its shape.
-_cellcount(grid) = string(ncells(grid), ncells(grid) == 1 ? " cell" : " cells")
-
-function _show_line(io::IO, grid)
-    print(io, nameof(typeof(grid)), "(", _cellcount(grid), " on ")
-    _show_manifold(io, best_manifold(grid))
-    print(io, ")")
-end
-function _show_header(io::IO, grid, count=_cellcount(grid))
-    print(io, nameof(typeof(grid)), " on ")
-    _show_manifold(io, best_manifold(grid))
-    print(io, ": ", count)
-end
-# The grid that another one holds. A type with no `show` of its own would print all its fields.
-_show_inner(io::IO, grid) =
-    which(show, Tuple{IO,typeof(grid)}) === which(show, Tuple{IO,Any}) ? _show_line(io, grid) : show(io, grid)
-
-# An ascending or descending vector by its ends. A range prints as it is.
-_show_ends(io::IO, v::AbstractRange) = show(io, v)
-_show_ends(io::IO, v::AbstractVector) =
-    isempty(v) ? print(io, "none") : print(io, first(v), " … ", last(v), " (", length(v), " values)")

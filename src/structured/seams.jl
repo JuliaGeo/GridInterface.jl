@@ -95,5 +95,3 @@ counter-clockwise about the face; `nothing` at a boundary. What a provider's
     i2, j2 = _sidecell(n2i, n2j, s2, _sidelen(n2i, n2j, s2) + 1 - p)
     return (f2, i2, j2, s2)
 end
-Base.show(io::IO, t::FaceSeams) = print(io, "FaceSeams(", size(t.across, 2), " faces, ",
-    count(x -> x[1] != 0, t.across), " seam sides)")

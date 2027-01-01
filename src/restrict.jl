@@ -122,8 +122,6 @@ function MaskedCursor{L}(tree, cells::V) where {V<:AbstractVector{Int},L}
 end
 _masked(m::MaskedCursor{Q,V,L}, node) where {Q,V,L} = MaskedCursor{typeof(node),V,L}(node, m.cells)
 
-Base.show(io::IO, m::MaskedCursor) = print(io, "MaskedCursor(", m.node, ", ", length(m.cells), " members)")
-
 function _tight_root(node, cells)
     while !STI.isleaf(node)
         only = nothing
