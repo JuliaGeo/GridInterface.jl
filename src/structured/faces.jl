@@ -339,6 +339,30 @@ Base.length(p::Perimeter) = 2 * (p.a1 - p.a0 + 1) + 2 * (p.b1 - p.b0 + 1) - 4
     return facevertex(p.g, p.f, a, b), n + 1
 end
 
+# Twice the area the border encloses as seen from the centre of `cap`, a vector area along it. It is positive
+# when the block, on the left of its border, is on the cap's side, and negative when it covers the far side.
+function _liesbeyond(cap, p::Perimeter)
+    south, north = _sidearea(p, p.a0:p.a1, p.b0, true), _sidearea(p, p.a0:p.a1, p.b1, true)
+    west, east = _sidearea(p, p.b0:p.b1, p.a0, false), _sidearea(p, p.b0:p.b1, p.a1, false)
+    v = south .+ east .- north .- west
+    area = cap.point[1] * v[1] + cap.point[2] * v[2] + cap.point[3] * v[3]
+    return area < -1e-6 * Float64(cap.radius)^2
+end
+# The sum of the cross products of successive vertices along a row, or along a column.
+@inline function _sidearea(p::Perimeter, range, fixed, isrow)
+    vertex(k) = (v = isrow ? facevertex(p.g, p.f, k, fixed) : facevertex(p.g, p.f, fixed, k); (Float64(v[1]), Float64(v[2]), Float64(v[3])))
+    x = y = z = 0.0
+    q = vertex(first(range))
+    for k in first(range)+1:last(range)
+        r = vertex(k)
+        x += q[2] * r[3] - q[3] * r[2]
+        y += q[3] * r[1] - q[1] * r[3]
+        z += q[1] * r[2] - q[2] * r[1]
+        q = r
+    end
+    return (x, y, z)
+end
+
 # The extent of the cell block ir × jr of face f: a box on the plane, a cap on
 # the sphere, from the block's perimeter vertices (a lattice block's interior
 # vertices lie inside its perimeter).
@@ -353,8 +377,12 @@ end
 function _blockextent(::Spherical, g, f, ir::UnitRange{Int}, jr::UnitRange{Int})
     a0, a1 = first(ir), last(ir) + 1
     b0, b1 = first(jr), last(jr) + 1
-    return _spherical_cap(facevertex(g, f, a0, b0), facevertex(g, f, a1, b0),
-        facevertex(g, f, a1, b1), facevertex(g, f, a0, b1), Perimeter(g, f, a0, a1, b0, b1))
+    c = (facevertex(g, f, a0, b0), facevertex(g, f, a1, b0), facevertex(g, f, a1, b1), facevertex(g, f, a0, b1))
+    perimeter = Perimeter(g, f, a0, a1, b0, b1)
+    cap = _spherical_cap(c[1], c[2], c[3], c[4], perimeter)
+    # The cap holds the border, and the block when the block lies on the cap's side of it. Only a block of
+    # many cells can lie on the other side.
+    return cap.radius <= pi / 2 && _liesbeyond(cap, perimeter) ? _whole_sphere_cap(eltype(cap.point)) : cap
 end
 _blockextent(m, g, f, ir, jr) = _blockextent_other(m, g, f, ir, jr)
 _blockextent_other(m, g, f, ir, jr) = iscurved(m) ? _blockextent(Spherical(), g, f, ir, jr) :

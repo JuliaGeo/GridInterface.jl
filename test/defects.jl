@@ -115,8 +115,8 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         # one face that reaches 150° from the pole: its border surrounds the small side
         vertex(u, v) = (r = hypot(u, v) * 150 / sqrt(2); lonlat(atand(v, u), 90 - r))
         disc = CellBasedGrid([vertex(u, v) for u in range(-1, 1; length=13), v in range(-1, 1; length=13)])
-        @test_broken within(grid_extent(disc), lonlat(0, 90))
-        @test_broken within(grid_extent(chunks(disc)[1]), lonlat(0, 90))
+        @test within(grid_extent(disc), lonlat(0, 90))
+        @test within(grid_extent(chunks(disc)[1]), lonlat(0, 90))
         # the corners of the eight octants sum to zero, so they have no mean direction
         octants = [s > 0 ? polygon([lonlat(a, 0), lonlat(a + 90, 0), lonlat(0, 90)]) :
                            polygon([lonlat(a + 90, 0), lonlat(a, 0), lonlat(0, -90)]) for a in 0:90:270, s in (1, -1)]
