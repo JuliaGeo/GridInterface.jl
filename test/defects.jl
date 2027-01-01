@@ -138,7 +138,17 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         # the antipode of a point on a cell's edge is far from the cell
         general = PolygonVectorGrid(sphere, cells_of(globe); cellshape=GeneralCells())
         mid(g, i) = (r = cell_boundary(g, i); p = Tuple(r[1]) .+ Tuple(r[2]); UnitSphericalPoint((p ./ sqrt(sum(abs2, p)))...))
-        @test_broken !any(i -> cell_contains(general, i, antipode(mid(globe, i))), 1:ncells(globe))
+        @test !any(i -> cell_contains(general, i, antipode(mid(globe, i))), 1:ncells(globe))
+        simple = PolygonVectorGrid(sphere, cells_of(globe); cellshape=SimpleCells())
+        clockwise = PolygonVectorGrid(sphere, [polygon(reverse(collect(cell_boundary(globe, i)))) for i in 1:ncells(globe)])
+        for g in (general, simple, clockwise), i in 1:ncells(globe)
+            r = collect(cell_boundary(globe, i))
+            @test !any(p -> cell_contains(g, i, antipode(p)), (mid(globe, i), r...)) && all(p -> cell_contains(g, i, p), (mid(globe, i), r...))
+        end
+        # a cell wider than a hemisphere holds the antipodes of its edge
+        wide = PolygonVectorGrid(sphere, [polygon([lonlat(x, -40) for x in 0:30:330])]; cellshape=SimpleCells())
+        edge = mid(wide, 1)
+        @test cell_contains(wide, 1, antipode(edge)) && cell_contains(wide, 1, antipode(lonlat(30, -40))) && !cell_contains(wide, 1, lonlat(0, -50))
     end
 
     @testset "location on the border of a region" begin

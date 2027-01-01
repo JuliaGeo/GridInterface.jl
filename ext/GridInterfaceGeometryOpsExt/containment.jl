@@ -49,33 +49,41 @@ end
 # Whether p lies left of the ring: the test for a ring known to be counter-clockwise, which
 # is what `cell_boundary` promises.
 function _winding_sphere(ring, p)
-    on, total, _ = _winding_angle(ring, p)
-    return on || total > π
+    on, opposite, total, _ = _winding_angle(ring, p)
+    return on || total > (opposite ? 0 : π)
 end
 # Whether p lies in the region a stored ring encloses, whichever way the ring runs. A ring
 # bounds two regions and encloses the smaller one, as GeometryOps reads it for areas and
 # extents. A ring that halves the sphere encloses its left.
 function _enclosed_sphere(ring, p)
-    on, total, near = _winding_angle(ring, p)
+    on, opposite, total, near = _winding_angle(ring, p)
     on && return true
+    opposite && return (total > 0) != _isclockwise_sphere(ring)
     abs(total) > π || return false
     near > 0 && return true             # the ring lies in the hemisphere about p, and so does p's side of it
     area = _fan_area(ring, p)           # p's side: `area` when on the left, `-area` when on the right
     return total > 0 ? area <= 2π + HALF_TOL : area > -2π + HALF_TOL
 end
 const HALF_TOL = 1e-9
-# Whether p is on the ring, the winding angle about p, and the least cosine from p to a vertex.
+# Whether p is on the ring, whether its antipode is, the winding angle about p, and the least
+# cosine from p to a vertex. Seen from p, an edge through the antipode turns by π either way.
+# That edge is left out, and the sign of what remains tells the side p is on.
 function _winding_angle(ring, p; tol=1e-12)
     n = length(ring)
-    total = 0.0; near = 1.0
+    total = 0.0; near = 1.0; opposite = false
     for k in 1:n
         a = _v(ring[k]); b = _v(ring[mod1(k + 1, n)])
         ap = _dot(a, p)
-        (_on_arc(a, b, p, tol) || ap >= 1 - 1e-15) && return true, total, near
+        ap >= 1 - 1e-15 && return true, false, total, near
         near = min(near, ap)
-        total += atan(_dot(p, _cross(a, b)), _dot(a, b) - ap * _dot(b, p))
+        nab = _cross(a, b)
+        if abs(_dot(nab, p)) <= tol * _norm(nab)
+            _on_arc(a, b, p, tol) && return true, false, total, near
+            _on_arc(a, b, _scale(p, -1.0), tol) && (opposite = true; continue)
+        end
+        total += atan(_dot(p, nab), _dot(a, b) - ap * _dot(b, p))
     end
-    return false, total, near
+    return false, opposite, total, near
 end
 # The signed areas of the triangles (c, a, b) over the ring's edges, summed: the area left of
 # the ring, less 4π when the antipode of c lies there.
@@ -92,8 +100,8 @@ end
 function _isclockwise_sphere(ring)
     length(ring) >= 3 || return false
     s = (0.0, 0.0, 0.0)
-    for p in ring
-        s = _add(s, p)
+    for k in 1:length(ring)
+        s = _add(s, ring[k])
     end
     # a ring about a great circle has no mean: its first edge's pole serves
     c = _norm(s) > 1e-6 * length(ring) ? s : _cross(ring[1], ring[2])
