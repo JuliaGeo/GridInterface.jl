@@ -569,5 +569,6 @@ include("plotting.jl")
 include("show.jl")
 include("integer_edges.jl")
 include("lonlat_extents.jl")
+include("defects.jl")
 
 end

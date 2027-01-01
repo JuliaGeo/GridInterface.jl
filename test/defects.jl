@@ -1,0 +1,158 @@
+# Each test states the right answer for a defect. `@test_broken` marks one that is still there.
+
+# A wrapped grid that answers `query_candidates` itself.
+struct OwnCandidates
+    grid::RegularGrid
+end
+GridInterface.isgrid(::OwnCandidates) = true
+GridInterface.ncells(g::OwnCandidates) = ncells(g.grid)
+GOC.best_manifold(g::OwnCandidates) = best_manifold(g.grid)
+GridInterface.cellshape(::OwnCandidates) = ConvexCells()
+GridInterface.cell_boundary(g::OwnCandidates, i::Integer) = cell_boundary(g.grid, i)
+GridInterface.query_candidates(::OwnCandidates, region) = [1, 2, 3]
+
+# A grid whose cells meet at hanging vertices, as it declares.
+struct HangingVertices
+    grid::RegularGrid
+end
+GridInterface.isgrid(::HangingVertices) = true
+GridInterface.ncells(g::HangingVertices) = ncells(g.grid)
+GOC.best_manifold(g::HangingVertices) = best_manifold(g.grid)
+GridInterface.cellshape(::HangingVertices) = ConvexCells()
+GridInterface.cell_boundary(g::HangingVertices, i::Integer) = cell_boundary(g.grid, i)
+GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConforming()
+
+@testset "defects" begin
+    plane, sphere = GOC.Planar(), GOC.Spherical()
+    topoint = GO.UnitSphereFromGeographic()
+    lonlat(x, y) = topoint((Float64(x), Float64(y)))
+    antipode(p) = UnitSphericalPoint(-p[1], -p[2], -p[3])
+    closed(points) = GI.LinearRing([points; points[1:1]])
+    polygon(rings...) = GI.Polygon([closed(r) for r in rings])
+    refuses(f) = try f(); false catch e; e isa ArgumentError end
+    within(e, p) = GO.UnitSpherical.spherical_distance(e.point, p) <= e.radius
+    unit = RegularGrid(0.0:4.0, 0.0:4.0)
+    globe = RegularGrid(sphere, -180.0:10.0:180.0, -90.0:10.0:90.0)
+    box = Extents.Extent(X=(0.2, 0.4), Y=(0.2, 0.4))
+    cells_of(g) = [polygon(collect(cell_boundary(g, i))) for i in 1:ncells(g)]
+
+    @testset "axes of a RegularGrid" begin
+        @test_broken refuses(() -> RegularGrid(sphere, -180.0:10.0:180.0, 90.0:-10.0:-90.0))
+        @test_broken refuses(() -> RegularGrid(sphere, 180.0:-10.0:-180.0, -90.0:10.0:90.0))
+        @test_broken refuses(() -> RegularGrid(4.0:-1.0:0.0, 0.0:4.0))
+        @test_broken refuses(() -> RegularGrid([0.0, 2.0, 1.0, 3.0], 0.0:4.0))
+        @test_broken refuses(() -> RegularGrid([0.0, NaN, 2.0], 0.0:4.0))
+        @test_broken refuses(() -> RegularGrid(Float64[], 0.0:4.0))
+        # 380° of longitude: cells overlap, and the grid says they do not
+        wide = RegularGrid(sphere, 0.0:10.0:380.0, -90.0:10.0:90.0)
+        @test_broken length(cellsat(wide, lonlat(5, 5))) == 1
+        # an axis that closes on itself to the tolerance of `periodic` covers the circle
+        nearly = RegularGrid(sphere, [0.0, 120.0, 240.0, 360.0 - 1e-8], [-90.0, 0.0, 90.0])
+        @test nearly.periodic[1]
+        @test_broken isglobal(nearly)
+        # one or two columns around the globe: no geodesic ring bounds such a cell
+        @test_broken sum(i -> cell_area(RegularGrid(sphere, 0.0:180.0:360.0, -90.0:90.0:90.0), i), 1:4) ≈ 4π * sphere.radius^2
+        @test_broken sum(i -> cell_area(RegularGrid(sphere, 0.0:360.0:360.0, -90.0:90.0:90.0), i), 1:2) ≈ 4π * sphere.radius^2
+    end
+
+    @testset "lon/lat boxes on the sphere" begin
+        band = Extents.Extent(X=(-180.0, 180.0), Y=(-60.0, 60.0))
+        @test_broken query(globe, CentroidIn(band)) == 109:540
+        @test_broken issubset(109:540, query(globe, band))
+        @test_broken issubset(109:540, query_candidates(globe, band))
+        most = Extents.Extent(X=(-170.0, 170.0), Y=(-80.0, 80.0))
+        @test_broken cellat(globe, lonlat(5, 5)) in query(globe, most)
+        # the order of the names in an extent carries no meaning
+        xy = Extents.Extent(X=(0.0, 20.0), Y=(0.0, 20.0))
+        yx = Extents.Extent(Y=(0.0, 20.0), X=(0.0, 20.0))
+        @test_broken query(globe, yx) == query(globe, xy)
+        @test_broken query_candidates(globe, yx) == query_candidates(globe, xy)
+    end
+
+    @testset "Within a region with a notch or a hole" begin
+        notched = polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0), (2.0, 0.0), (3.0, 0.0), (3.0, 2.0), (0.0, 2.0)])
+        bar = PolygonVectorGrid(plane, [polygon([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)])])
+        @test_broken isempty(query(bar, Within(notched)))
+        holed = polygon([(-1.0, -1.0), (4.0, -1.0), (4.0, 4.0), (-1.0, 4.0)], [(1.0, 1.0), (1.0, 2.0), (2.0, 2.0), (2.0, 1.0)])
+        @test_broken !(5 in query(RegularGrid(0.0:3.0, 0.0:3.0), Within(holed)))
+    end
+
+    @testset "extents" begin
+        # a Float32 cell 1e-4° wide
+        small = RegularGrid(sphere, Float32[10, 10.0001], Float32[40, 40.0001])
+        e = cell_extent(small, 1)
+        spread(p) = GO.UnitSpherical.spherical_distance(UnitSphericalPoint(Float64.(Tuple(e.point))...), UnitSphericalPoint(Float64.(Tuple(p))...))
+        @test_broken all(p -> spread(p) <= e.radius, cell_boundary(small, 1))
+        # one face that reaches 150° from the pole: its border surrounds the small side
+        vertex(u, v) = (r = hypot(u, v) * 150 / sqrt(2); lonlat(atand(v, u), 90 - r))
+        disc = CellBasedGrid([vertex(u, v) for u in range(-1, 1; length=13), v in range(-1, 1; length=13)])
+        @test_broken within(grid_extent(disc), lonlat(0, 90))
+        @test_broken within(grid_extent(chunks(disc)[1]), lonlat(0, 90))
+        # the corners of the eight octants sum to zero, so they have no mean direction
+        octants = [s > 0 ? polygon([lonlat(a, 0), lonlat(a + 90, 0), lonlat(0, 90)]) :
+                           polygon([lonlat(a + 90, 0), lonlat(a, 0), lonlat(0, -90)]) for a in 0:90:270, s in (1, -1)]
+        stored = ExplicitPolygonGrid(sphere, octants)
+        @test_broken within(grid_extent(stored), lonlat(45, 45))
+        # a block wider than a hemisphere: the cap around its vertices need not hold its edges
+        quarter = ExplicitPolygonGrid(sphere, reshape(cells_of(globe), 36, 18)[:, 1:12])
+        @test_broken (e = grid_extent(quarter); e.radius <= π / 2 || e.radius >= π)
+        # every cell whose extent meets the region is a candidate
+        caps = [GridInterface.SphericalCap(lonlat(x, y), 0.02) for x in -175:25:175 for y in -80:7:80]
+        meets(c) = [i for i in 1:ncells(globe) if Extents.intersects(cell_extent(globe, i), c)]
+        @test_broken all(c -> issubset(meets(c), query_candidates(globe, c)), caps)
+    end
+
+    @testset "spherical cells of any shape" begin
+        triangle = [polygon([lonlat(0, 0), lonlat(40, 0), lonlat(0, 40)])]
+        as(shape) = PolygonVectorGrid(sphere, triangle; cellshape=shape)
+        @test_broken Tuple(cell_centroid(as(GeneralCells()), 1)) == Tuple(cell_centroid(as(ConvexCells()), 1))
+        # the antipode of a point on a cell's edge is far from the cell
+        general = PolygonVectorGrid(sphere, cells_of(globe); cellshape=GeneralCells())
+        mid(g, i) = (r = cell_boundary(g, i); p = Tuple(r[1]) .+ Tuple(r[2]); UnitSphericalPoint((p ./ sqrt(sum(abs2, p)))...))
+        @test_broken !any(i -> cell_contains(general, i, antipode(mid(globe, i))), 1:ncells(globe))
+    end
+
+    @testset "location on the border of a region" begin
+        regional = RegularGrid(sphere, 10.0:10.0:20.0, 30.0:10.0:40.0)
+        @test_broken cellat(regional, lonlat(15, 40.1)) == 1            # under the edge's great circle
+        @test_broken (p = lonlat(15, 30.05); cellat(regional, p) === nothing || cell_contains(regional, 1, p))
+        cap = RegularGrid(sphere, 10.0:10.0:30.0, 70.0:10.0:90.0)
+        @test_broken cellat(cap, lonlat(0, 90)) isa Int                 # the pole has every longitude
+        one = subset(unit, 1:1)
+        @test cell_contains(one, 1, (1.0, 0.5)) && cellsat(one, (1.0, 0.5)) == [1]
+        @test_broken cellat(one, (1.0, 0.5)) == 1
+    end
+
+    @testset "neighbours across a gap of one rounding" begin
+        x = 3 * 0.1                                                     # 0.30000000000000004
+        left = polygon([(0.0, 0.0), (0.3, 0.0), (0.3, 1.0), (0.0, 1.0)])
+        right = polygon([(x, 0.0), (0.6, 0.0), (0.6, 1.0), (x, 1.0)])
+        g = PolygonVectorGrid(plane, [left, right])
+        @test_broken neighbors(g, 1) == [2] && neighbors(g, 2) == [1]
+    end
+
+    @testset "containment in small planar cells" begin
+        tilted = CellBasedGrid([(1e-7 * (i + j), 1e-7 * (j - i)) for i in 0:3, j in 0:3])
+        @test_broken length(cellsat(tilted, (1.2e-7, 1e-9))) == 1
+    end
+
+    @testset "orientation of a CellBasedGrid" begin
+        clockwise = CellBasedGrid([lonlat(10i, -10j) for i in 0:3, j in 0:3])
+        @test_broken cellat(clockwise, lonlat(5, -5)) == 1
+    end
+
+    @testset "subsets, tiles and wrappers" begin
+        hanging = HangingVertices(unit)
+        @test conformity(hanging) isa NonConforming
+        @test_broken conformity(subset(hanging, 1:4)) isa NonConforming
+        @test_broken refuses(() -> dual(subset(hanging, 1:4)))
+        # a tile of an array stored from north to south is not in lattice order
+        array = DD.DimArray(zeros(4, 4), (DD.X(0.0:3.0), DD.Y(3.0:-1.0:0.0)))
+        tile = Structured.TileIndices(gridify(array; manifold=plane), 1, 1:2, 1:2)
+        @test collect(tile) == [13, 14, 9, 10]
+        @test_broken !GridInterface.is_strictly_ascending(tile)
+        @test_broken refuses(() -> Subset(tile.grid, tile))
+        own = OwnCandidates(unit)
+        @test_broken query_candidates(mockchunks(own, nothing), box) == query_candidates(own, box)
+    end
+end
