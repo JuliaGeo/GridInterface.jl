@@ -37,7 +37,6 @@ using Random
         "across the antimeridian" => sphere(range(100.0, 260.0; length=65), range(-80.0, 85.0; length=34)),
         "around the sphere from 170" => sphere(range(170.0, 530.0; length=61), range(-90.0, 90.0; length=31)),
         "three wide columns" => sphere([-180.0, -60.0, 60.0, 180.0], range(-90.0, 90.0; length=13)),
-        "a column wider than 180" => sphere([0.0, 200.0, 360.0], range(-90.0, 90.0; length=13)),
         "north polar cap" => sphere(range(0.0, 360.0; length=91), range(60.0, 90.0; length=31)),
         "small cells at a pole" => sphere(range(0.0, 360.0; length=41), range(-90.0, -89.999; length=21)),
         "small cells" => sphere(range(179.999, 180.001; length=41), range(45.0, 45.002; length=41)),
@@ -56,9 +55,8 @@ using Random
         end
         caps = [Structured.blockextent(g, 1, ir, jr) for (ir, jr) in blocks]
         @test sum(uncovered(g, cap, ir, jr) for (cap, (ir, jr)) in zip(caps, blocks)) == 0
-        # no wider than the cap the vertices on the block's border give, which leaves out the
-        # parallels inside a column wider than 180
-        name == "a column wider than 180" || @test all(cap.radius <= Structured.structured_blockextent(g, 1, ir, jr).radius * (1 + 1e-4) + 32rounding(g)
+        # no wider than the cap the vertices on the block's border give
+        @test all(cap.radius <= Structured.structured_blockextent(g, 1, ir, jr).radius * (1 + 1e-4) + 32rounding(g)
                   for (cap, (ir, jr)) in zip(caps, blocks))
         @test all(caps[q] === Structured.blockextent(stored, 1, blocks[q]...) for q in eachindex(caps))
     end

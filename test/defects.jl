@@ -43,16 +43,18 @@ GridInterface.Vertices.conformity(::HangingVertices) = GridInterface.NonConformi
         @test refuses(() -> RegularGrid([0.0, 2.0, 1.0, 3.0], 0.0:4.0))
         @test refuses(() -> RegularGrid([0.0, NaN, 2.0], 0.0:4.0))
         @test refuses(() -> RegularGrid(Float64[], 0.0:4.0))
-        # 380° of longitude: cells overlap, and the grid says they do not
-        wide = RegularGrid(sphere, 0.0:10.0:380.0, -90.0:10.0:90.0)
-        @test_broken length(cellsat(wide, lonlat(5, 5))) == 1
+        # 380° of longitude: cells would overlap
+        @test refuses(() -> RegularGrid(sphere, 0.0:10.0:380.0, -90.0:10.0:90.0))
         # an axis that closes on itself to the tolerance of `periodic` covers the circle
         nearly = RegularGrid(sphere, [0.0, 120.0, 240.0, 360.0 - 1e-8], [-90.0, 0.0, 90.0])
         @test nearly.periodic[1]
         @test_broken isglobal(nearly)
         # one or two columns around the globe: no geodesic ring bounds such a cell
-        @test_broken sum(i -> cell_area(RegularGrid(sphere, 0.0:180.0:360.0, -90.0:90.0:90.0), i), 1:4) ≈ 4π * sphere.radius^2
-        @test_broken sum(i -> cell_area(RegularGrid(sphere, 0.0:360.0:360.0, -90.0:90.0:90.0), i), 1:2) ≈ 4π * sphere.radius^2
+        @test refuses(() -> RegularGrid(sphere, 0.0:180.0:360.0, -90.0:90.0:90.0))
+        @test refuses(() -> RegularGrid(sphere, 0.0:360.0:360.0, -90.0:90.0:90.0))
+        @test refuses(() -> gridify((DD.X([90.0, 270.0]), DD.Y(-85.0:10.0:85.0))))
+        @test sum(i -> cell_area(RegularGrid(sphere, 0.0:120.0:360.0, -90.0:90.0:90.0), i), 1:6) ≈ 4π * sphere.radius^2
+        @test ncells(RegularGrid(0.0:400.0:800.0, 0.0:4.0)) == 8            # a plane has no such limit
     end
 
     @testset "lon/lat boxes on the sphere" begin
