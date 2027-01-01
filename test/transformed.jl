@@ -28,21 +28,22 @@ end
 
 @testset "RegularGrid with a transform" begin
     sphere, plane = GOC.Spherical(radius=1.0), GOC.Planar()
-    usp = GO.UnitSphereFromGeographic()
+    usp, geo = GO.UnitSphereFromGeographic(), GO.UnitSpherical.GeographicFromUnitSphere()
     half = EARTH * pi
-    mercator(x, y; kw...) = RegularGrid(sphere, x, y; transform=mercator_lonlat, inverse=lonlat_mercator, kw...)
+    mercator(x, y; kw...) = RegularGrid(sphere, x, y; transform=usp ∘ mercator_lonlat, inverse=lonlat_mercator ∘ geo, kw...)
     stereo(r, n; kw...) = RegularGrid(sphere, range(-r, r; length=n + 1), range(-r, r; length=n + 1);
-        transform=stereo_lonlat, inverse=lonlat_stereo, kw...)
+        transform=usp ∘ stereo_lonlat, inverse=lonlat_stereo ∘ geo, kw...)
     affine = CT.AffineMap(SMatrix{2,2}(2.0, 1.0, -1.0, 3.0), SVector(5.0, -2.0))
 
     world = mercator(range(-half, half; length=33), range(-half, half; length=33))
     grids = (
         "web Mercator" => world,
-        "web Mercator across the antimeridian" => mercator(range(0.8half, 1.3half; length=17), range(-0.2half, 0.3half; length=18)),
+        "web Mercator across the antimeridian" => mercator(range(0.8half, 1.3half; length=17), range(-0.2half, 0.3half; length=18);
+            inverse=p -> ((x, y) = lonlat_mercator(geo(p)); (x < 0 ? x + 2half : x, y))),
         "polar stereographic" => stereo(1.0, 20),
         "polar stereographic into the south" => stereo(4.0, 20),
-        "rotated pole" => RegularGrid(sphere, -24.0:2.0:30.0, -20.0:2.0:22.0; transform=RotatedPole()),
-        "rotated pole, global" => RegularGrid(sphere, 0.0:15.0:360.0, -90.0:15.0:90.0; transform=RotatedPole()),
+        "rotated pole" => RegularGrid(sphere, -24.0:2.0:30.0, -20.0:2.0:22.0; transform=usp ∘ RotatedPole()),
+        "rotated pole, global" => RegularGrid(sphere, 0.0:15.0:360.0, -90.0:15.0:90.0; transform=usp ∘ RotatedPole()),
         "affine on the plane" => RegularGrid(plane, 0.0:0.5:6.0, [0.0, 1.0, 1.5, 4.0]; transform=affine),
         "projected on the plane" => RegularGrid(plane, range(-1.0, 1.0; length=13), range(-1.5, -0.5; length=9);
             transform=((x, y),) -> (-y * sin(x), y * cos(x)), inverse=((X, Y),) -> (atan(X, -Y), -hypot(X, Y))),
@@ -104,18 +105,23 @@ end
     end
 
     @testset "the inverse" begin
-        @test has_analytic_location(named["rotated pole"]) && named["rotated pole"].inverse === UnrotatedPole()
+        @test has_analytic_location(named["rotated pole"]) && named["rotated pole"].inverse === UnrotatedPole() ∘ geo
         @test named["affine on the plane"].inverse ≈ inv(affine)
-        plain = RegularGrid(sphere, -1.0:0.25:1.0, -1.0:0.25:1.0; transform=stereo_lonlat)
+        plain = RegularGrid(sphere, -1.0:0.25:1.0, -1.0:0.25:1.0; transform=usp ∘ stereo_lonlat)
         @test plain.inverse === nothing && !has_analytic_location(plain)
         @test cellat(plain, usp((20.0, 70.0))) == cellat(stereo(1.0, 8), usp((20.0, 70.0))) !== nothing
         @test cellat(plain, usp((20.0, -70.0))) === nothing
         @test_throws "no `inverse`" Structured.facecoords(plain, 1, usp((20.0, 70.0)))
         # an axis from 0 to 360 and an inverse that returns -180 to 180, on a grid that does not close on itself
-        @test_throws "in the range of the axes" RegularGrid(sphere, 100.0:10.0:260.0, 0.0:10.0:50.0; transform=RotatedPole())
+        @test_throws "in the range of the axes" RegularGrid(sphere, 100.0:10.0:260.0, 0.0:10.0:50.0; transform=usp ∘ RotatedPole())
         @test_throws "no `transform`" RegularGrid(0:3, 0:3; inverse=lonlat_mercator)
         @test_throws "mirrors" RegularGrid(0:3, 0:3; transform=((x, y),) -> (x, -y))
-        @test_throws "GeographicFromUnitSphere" RegularGrid(sphere, 0:3, 0:3; transform=usp)
+        # `transform` leads to the manifold, and longitude and latitude are not on it
+        @test_throws "UnitSphereFromGeographic() ∘ transform" RegularGrid(sphere, 0:3, 0:3; transform=p -> p .* 2)
+        @test_throws "on the plane" RegularGrid(plane, 0:3, 0:3; transform=usp)
+        degrees = RegularGrid(sphere, 0.0:3.0, 0.0:3.0; transform=usp)
+        @test degrees.inverse === geo && cellat(degrees, usp((1.5, 2.5))) == 8
+        @test @inferred(RegularGrid(sphere, 0.0:3.0, 0.0:3.0; transform=usp ∘ RotatedPole())) isa RegularGrid
     end
 
     # the axes still ascend, and no limit in degrees holds for them
@@ -124,10 +130,10 @@ end
         @test_throws "must ascend" RegularGrid(plane, [0.0, NaN, 2.0], 0.0:3.0; transform=affine)
         @test_throws "cell edges" RegularGrid(plane, [0.0], 0.0:3.0; transform=affine)
         # hundredths of a degree: a column of 1000, and 4000 in all
-        hundredths = RegularGrid(sphere, 0.0:1000.0:4000.0, 0.0:1000.0:3000.0; transform=(p -> p ./ 100), inverse=(p -> p .* 100))
+        hundredths = RegularGrid(sphere, 0.0:1000.0:4000.0, 0.0:1000.0:3000.0; transform=usp ∘ (p -> p ./ 100), inverse=(p -> p .* 100) ∘ geo)
         @test cellat(hundredths, usp((25.0, 15.0))) == cellat(RegularGrid(sphere, 0.0:10.0:40.0, 0.0:10.0:30.0), usp((25.0, 15.0))) == 7
         # the columns past a full turn lie over the first ones, which the inverse shows
-        @test_throws "in the range of the axes" RegularGrid(sphere, 0.0:1000.0:38000.0, 0.0:1000.0:3000.0; transform=(p -> p ./ 100), inverse=(p -> p .* 100))
+        @test_throws "in the range of the axes" RegularGrid(sphere, 0.0:1000.0:38000.0, 0.0:1000.0:3000.0; transform=usp ∘ (p -> p ./ 100), inverse=(p -> p .* 100) ∘ geo)
     end
 
     # the identity is no transform
@@ -135,14 +141,14 @@ end
     @test sizeof(RegularGrid(0:3, 0:3)) == sizeof((0:3, 0:3, (true, true), (true, true), true))
     @test !STI.node_extent_is_expensive(treeify(RegularGrid(0:3, 0:3))) && STI.node_extent_is_expensive(treeify(named["affine on the plane"]))
     @test GridInterface.has_expensive_cell_geometry(named["affine on the plane"])
-    @test occursin("\n  transform: RotatedPole", sprint(show, MIME"text/plain"(), named["rotated pole"]))
+    @test occursin("RotatedPole", sprint(show, MIME"text/plain"(), named["rotated pole"]))
     @test_noalloc cellat(world, usp((10.0, 20.0)))
     @test_noalloc cell_extent(world, 40)
 
     # an array whose lookups are in another CRS, stored from the north
     lookup = range(-half, half; length=33)
     centres = (lookup[1:end-1] .+ lookup[2:end]) ./ 2
-    g = gridify((DD.Y(reverse(centres)), DD.X(centres)); transform=mercator_lonlat, inverse=lonlat_mercator)
+    g = gridify((DD.Y(reverse(centres)), DD.X(centres)); transform=usp ∘ mercator_lonlat, inverse=lonlat_mercator ∘ geo)
     test_grid(g; name="gridify with a transform")
     i, j = Tuple(CartesianIndices((32, 32))[cellat(g, usp((10.0, 20.0)))])
     @test (j - 1) * 32 + i != cellat(world, usp((10.0, 20.0))) == j + (32 - i) * 32

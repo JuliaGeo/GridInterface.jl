@@ -8,7 +8,7 @@ order of the dimensions and the direction of the lookups. No array value is read
 
 On `Spherical` the lookups are longitude and latitude in degrees. Pass
 `manifold = Planar()` for plane coordinates. For lookups in another CRS, pass the
-`transform` from it to longitude and latitude, and its `inverse` if it has no `inv`, as for
+`transform` from it to points on the manifold, and its `inverse` if it has no `inv`, as for
 [`RegularGrid`](@ref GridInterface.Structured.RegularGrid). A CRS the array carries is not read.
 
 Interval lookups give their own bounds. Evenly spaced points give cells one step
@@ -52,7 +52,7 @@ function _edges(manifold, dim)
     lookup isa Union{Sampled,Cyclic} || manifold isa Planar || _unsupported(
         "the $name lookup is a `$(nameof(typeof(lookup)))`, which may carry a CRS, and GridInterface reads no CRS. " *
         "Pass `manifold = Planar()` to use its values as plane coordinates, " *
-        "pass the `transform` from its CRS to longitude and latitude, or " *
+        "pass the `transform` from its CRS to points on the sphere, or " *
         "replace it by a `Sampled` lookup in degrees of longitude or latitude.")
     eltype(lookup) <: Real || _unsupported("the $name lookup holds `$(eltype(lookup))`, not real numbers.")
     isempty(lookup) && _unsupported("the $name dimension is empty.")

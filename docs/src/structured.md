@@ -66,7 +66,7 @@ poly(lonlat; color = 1:ncells(lonlat), strokewidth = 1)
 ```
 
 The edges can also be coordinates of a map projection. Pass the function that takes them to
-longitude and latitude as `transform`, and the function that leads back as `inverse`. These
+points on the sphere as `transform`, and the function that leads back as `inverse`. These
 are the 8 by 8 web Mercator tiles of zoom level 3, with edges in metres:
 
 ```@example structured
@@ -74,9 +74,10 @@ R = 6378137.0    # radius of the web Mercator sphere, in metres
 tolonlat((x, y)) = (rad2deg(x / R), 90 - 2atand(exp(-y / R)))
 tometres((lon, lat)) = (R * deg2rad(lon), R * log(tand(45 + lat / 2)))
 
+topoint = GO.UnitSphereFromGeographic()      # from longitude and latitude to a point on the sphere
 edges = range(-π * R, π * R, length = 9)
-tiles = RegularGrid(GO.Spherical(), edges, edges; transform = tolonlat, inverse = tometres)
-cellat(tiles, GO.UnitSphereFromGeographic()((13.4, 52.5)))    # the tile of Berlin
+tiles = RegularGrid(GO.Spherical(), edges, edges; transform = topoint ∘ tolonlat, inverse = tometres ∘ inv(topoint))
+cellat(tiles, topoint((13.4, 52.5)))    # the tile of Berlin
 ```
 
 ```@example structured
@@ -84,7 +85,11 @@ poly(tiles; color = 1:ncells(tiles), strokewidth = 1, axis = (; type = GlobeAxis
 ```
 
 A transformation from Proj or CoordinateTransformations knows its inverse, so there
-`transform` is enough.
+`transform` is enough. For a grid in any CRS that Proj knows, it is:
+
+```julia
+transform = GO.UnitSphereFromGeographic() ∘ Proj.Transformation(crs, "EPSG:4326"; always_xy = true)
+```
 
 Both `RegularGrid` and `CellBasedGrid` look at the coordinates to see whether the last
 column of cells meets the first, as on a global grid, and whether a row ends in a pole.

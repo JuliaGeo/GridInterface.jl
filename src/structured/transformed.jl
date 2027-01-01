@@ -31,13 +31,20 @@ function _transformedgrid(manifold, x, y, transform, inverse, periodic, collapse
     return g
 end
 
-# The image of the point a fraction (s, t) into cell (i, j).
-function _insidecell(g::RegularGrid, i, j, s, t)
-    xy = g.transform((g.x[i] + s * (g.x[i+1] - g.x[i]), g.y[j] + t * (g.y[j+1] - g.y[j])))
-    xy isa UnitSphericalPoint && throw(ArgumentError("`transform` must return (longitude, latitude) in degrees, " *
-        "and it returns a point on the unit sphere. Put `GeographicFromUnitSphere()` after it."))
-    return _vertex(g.manifold, xy[1], xy[2])
+# The point on the manifold at axis coordinates (x, y).
+@inline _transformedpoint(g::RegularGrid, x, y) = _onmanifold(g.manifold, g.transform((x, y)))
+@inline function _onmanifold(m, p)
+    iscurved(m) == (p isa UnitSphericalPoint) || _throw_offmanifold(m, p)
+    return p isa UnitSphericalPoint ? p : (p[1], p[2])
 end
+@noinline _throw_offmanifold(m, p) = throw(ArgumentError(iscurved(m) ?
+    "`transform` must return a point on the sphere, a `UnitSphericalPoint`, and it returns $p. If that is longitude and " *
+    "latitude in degrees, pass `GO.UnitSphereFromGeographic() ∘ transform`, where `GO` is GeometryOps." :
+    "`transform` must return a point `(x, y)` on the plane, and it returns $p. Is the manifold `Spherical()`?"))
+
+# The image of the point a fraction (s, t) into cell (i, j).
+_insidecell(g::RegularGrid, i, j, s, t) =
+    _transformedpoint(g, g.x[i] + s * (g.x[i+1] - g.x[i]), g.y[j] + t * (g.y[j+1] - g.y[j]))
 
 # A cell runs counter-clockwise when a step along x turns left onto a step along y.
 function _check_orientation(g)
@@ -67,29 +74,12 @@ function _check_inverse(g)
     end
 end
 
-# The axis coordinates of longitude/latitude or plane coordinates `xy`. The axes may continue past the
-# 180° meridian, where the longitude of a point is a turn away from the one the axis leads to. Of the
-# three longitudes, the one that leads closest to the axes counts.
-@inline function _axiscoords(g::RegularGrid, xy)
+# The axis coordinates of a point on the manifold.
+@inline function _axiscoords(g::RegularGrid, p)
     g.inverse === nothing && throw(ArgumentError("this RegularGrid has no `inverse`, so a point has no axis coordinates"))
-    c = _pair(g.inverse(xy))
-    iscurved(g.manifold) || return c
-    off = _offaxes(g, c)
-    off == 0 && return c
-    for turn in (360, -360)
-        d = _pair(g.inverse((xy[1] + turn, xy[2])))
-        offd = _offaxes(g, d)
-        offd < off && ((c, off) = (d, offd))
-    end
-    return c
+    c = g.inverse(iscurved(g.manifold) ? p : (Float64(GI.x(p)), Float64(GI.y(p))))
+    return (Float64(c[1]), Float64(c[2]))
 end
-@inline _pair(c) = (Float64(c[1]), Float64(c[2]))
-# How far coordinates are off the axes, in lengths of the axes: 0 on them, `Inf` for NaN.
-@inline function _offaxes(g, c)
-    off = max(_overshoot(g.x, c[1], g.periodic[1]), _overshoot(g.y, c[2], g.periodic[2]))
-    return isnan(off) ? Inf : off
-end
-@inline _overshoot(x, v, periodic) = periodic ? 0 * v : max(first(x) - v, v - last(x), 0.0) / (last(x) - first(x))
 
 # ---------------------------------------------------------------------------
 # Extents.

@@ -141,18 +141,21 @@ provider that knows its topology should pass them.
 
 # Axes in other coordinates
 
-`transform` maps the tuple `(x[a], y[b])` to the vertex: to `(longitude, latitude)` in
-degrees on a curved manifold, to `(x, y)` on the plane. The axes can then be the metres of
-a map projection or the degrees of a rotated pole:
+`transform` maps the tuple `(x[a], y[b])` to the vertex, a point on the manifold: a
+`UnitSphericalPoint` on a curved manifold, `(x, y)` on the plane. The axes can then be the
+metres of a map projection or the degrees of a rotated pole. A function that returns longitude
+and latitude in degrees needs `GeometryOps.UnitSphereFromGeographic()` after it:
 
-    RegularGrid(Spherical(), x, y; transform = Proj.Transformation("EPSG:3857", "EPSG:4326"; always_xy = true))
+    tolonlat = Proj.Transformation("EPSG:3857", "EPSG:4326"; always_xy = true)
+    RegularGrid(Spherical(), x, y; transform = UnitSphereFromGeographic() ∘ tolonlat)
     RegularGrid(Spherical(), x, y; transform = f, inverse = f⁻¹)    # two plain functions
 
 Cells still have geodesic edges between their vertices.
 
-- `inverse` maps back to the axes. It defaults to `inv(transform)` where that exists. It
-  receives longitudes from -180 to 180, and returns coordinates in the range of the axes.
-  Without one every function still works, and `cellat` searches from cell to cell instead.
+- `inverse` maps a point on the manifold back to the axes. It defaults to `inv(transform)`
+  where that exists, as for a composition of Proj or CoordinateTransformations
+  transformations. It returns coordinates in the range of the axes, also where they continue
+  past the 180° meridian. Without one every function still works, and `cellat` searches from cell to cell instead.
 - `transform` must keep the orientation: one that mirrors the plane is refused.
 - Cells must be convex.
 - Seams are detected from the transformed vertices of the border. `periodic` and
@@ -168,7 +171,7 @@ struct RegularGrid{M<:Manifold,DX,DY,T,I}
     y::DY
     periodic::NTuple{2,Bool}
     collapsed::NTuple{2,Bool}
-    # from axis coordinates to longitude/latitude or plane coordinates, and back; `inverse` may be `nothing`
+    # from axis coordinates to a point on the manifold, and back; `inverse` may be `nothing`
     transform::T
     inverse::I
     # whether no two neighbouring values of an axis coincide, so that no planar cell has a degenerate side
@@ -221,7 +224,7 @@ nfaces(::RegularGrid) = 1
 @inline facecell(g::RegularGrid, k) = _colmajor_cell(g, k)
 facesize(g::RegularGrid, f) = (length(g.x) - 1, length(g.y) - 1)
 Base.@propagate_inbounds facevertex(g::RegularGrid, f, a, b) =
-    ((x, y) = g.transform((g.x[a], g.y[b])); _vertex(g.manifold, x, y))
+    _istransformed(g) ? _transformedpoint(g, g.x[a], g.y[b]) : _vertex(g.manifold, g.x[a], g.y[b])
 _vertex(::Planar, x, y) = (x, y)
 _vertex(m, x, y) = iscurved(m) ? UnitSphereFromGeographic()((x, y)) : (x, y)
 @inline facecross(g::RegularGrid, f, i, j, s) =
@@ -232,8 +235,8 @@ GridInterface.maxneighbors(g::RegularGrid, ::Vertex) = _vertexmaxneighbors(g.col
 has_faceaxes(g::RegularGrid, f) = g.inverse !== nothing
 faceaxes(g::RegularGrid, f) = (g.x, g.y)
 function facecoords(g::RegularGrid, f, p)
-    xy = iscurved(g.manifold) ? GeographicFromUnitSphere()(p) : (Float64(GI.x(p)), Float64(GI.y(p)))
-    return _istransformed(g) ? _axiscoords(g, xy) : xy
+    _istransformed(g) && return _axiscoords(g, p)
+    return iscurved(g.manifold) ? GeographicFromUnitSphere()(p) : (Float64(GI.x(p)), Float64(GI.y(p)))
 end
 # longitude is periodic whatever the grid's span
 _axisperiod(m) = iscurved(m) ? (360.0, nothing) : (nothing, nothing)
